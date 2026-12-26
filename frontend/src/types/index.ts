@@ -359,35 +359,39 @@ export interface FlashcardDeckDetail extends FlashcardDeck {
 
 // ==================== Analytics Types ====================
 
-export interface StudyStreak {
-  currentStreak: number;
-  longestStreak: number;
-  streakDays: boolean[];
+export interface WeakSubject {
+  subject: string;
+  severity: 'low' | 'medium' | 'high';
+  source: 'quiz' | 'result' | 'combined';
+  quizAccuracy: number | null;
+  resultPercentage: number | null;
+  score: number;
 }
 
-export interface WeeklyStudyHours {
-  thisWeek: number;
-  lastWeek: number;
-  data: number[];
-}
-
-export interface WeakTopic {
-  topic: string;
-  confidence: number;
-  source: 'quiz_results' | 'extracted_results';
-  recentScore?: number;
-}
-
-export interface UpcomingDeadline {
-  id: string;
+/** Dates are YYYY-MM-DD and times HH:MM, already in the student's time zone. */
+export interface ScheduleItem {
+  kind: 'class' | 'study';
+  date: string;
+  startTime: string;
+  endTime: string;
   title: string;
-  dueDate: string;
-  daysRemaining: number;
-  hoursRemaining: number;
+  detail: string | null;
+  location: string | null;
+}
+
+export interface UpcomingItem {
+  id: string;
+  kind: 'exam' | 'deadline';
+  title: string;
+  subject: string | null;
+  date: string;
+  time: string | null;
+  daysLeft: number;
 }
 
 export interface RecentExtraction {
   id: string;
+  fileName: string;
   documentType: DocumentType;
   status: ExtractionStatus;
   uploadedAt: string;
@@ -395,19 +399,25 @@ export interface RecentExtraction {
 
 export interface SubjectPerformance {
   subject: string;
-  avgQuizScore?: number;
-  extractedMarks?: number;
-  extractedMaxMarks?: number;
-  trend?: 'up' | 'down' | 'stable';
+  quizAverage: number | null;
+  examAverage: number | null;
 }
 
 export interface DashboardAnalytics {
-  studyStreak: StudyStreak;
-  weeklyStudyHours: WeeklyStudyHours;
-  weakTopics: WeakTopic[];
-  upcomingDeadlines: UpcomingDeadline[];
-  recentExtractions: RecentExtraction[];
+  today: string;
+  streak: { current: number; longest: number };
+  week: {
+    minutes: number;
+    lastWeekMinutes: number;
+    /** Monday to Sunday */
+    days: { date: string; minutes: number; active: boolean }[];
+  };
+  schedule: ScheduleItem[];
+  upcoming: UpcomingItem[];
+  weakTopics: WeakSubject[];
   subjectPerformance: SubjectPerformance[];
+  recentExtractions: RecentExtraction[];
+  calendar: CalendarSummary;
 }
 
 // ==================== Admin Types ====================

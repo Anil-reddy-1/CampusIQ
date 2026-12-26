@@ -1,330 +1,188 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { AlertCircle, BookOpen, Calendar, CheckCircle, Clock, FileText, MapPin, Upload } from 'lucide-react';
 import { StudentLayout } from '../../components/layout';
-import { Card, Badge, Button, Spinner } from '../../components/ui';
-import {
-  Calendar,
-  Clock,
-  MapPin,
-  TrendingDown,
-  TrendingUp,
-  Minus,
-  AlertTriangle,
-  CheckCircle,
-  AlertCircle,
-  Upload,
-} from 'lucide-react';
+import { Badge, Button, Card, Spinner } from '../../components/ui';
 import { analyticsApi } from '../../services/api';
-import type { DashboardAnalytics } from '../../types';
+import { formatDate, formatHours, formatTimeAgo } from '../../utils/time';
+import type { CalendarSummary, DashboardAnalytics, RecentExtraction, ScheduleItem, UpcomingItem } from '../../types';
+import { PerformanceTable, WeekChart } from './DashboardCharts';
+import { WeakTopics } from './WeakTopics';
+
+const DOCUMENT_LABELS: Record<string, string> = {
+  timetable: 'Timetable',
+  result: 'Results',
+  exam_schedule: 'Exam schedule',
+  deadline: 'Deadlines',
+};
+
+const STATUS: Record<string, { label: string; variant: 'success' | 'warning' | 'error' | 'neutral' }> = {
+  confirmed: { label: 'Confirmed', variant: 'success' },
+  needs_review: { label: 'Needs review', variant: 'warning' },
+  failed: { label: 'Failed', variant: 'error' },
+};
+
+function CalendarBanner({ calendar }: { calendar: CalendarSummary }) {
+  if (calendar.status === 'active') {
+    return (
+      <p className="flex items-center gap-2 text-sm text-on-surface-variant">
+        <CheckCircle size={16} className="text-secondary" />
+        Google Calendar connected.{' '}
+        <Link to="/settings" className="font-medium text-primary underline">
+          Manage
+        </Link>
+      </p>
+    );
+  }
+  const expired = calendar.status === 'expired';
+  if (!calendar.configured && !expired) return null;
+  return (
+    <Card variant="glass" className="gradient-primary p-6 relative overflow-hidden border-0">
+      <div className="absolute right-0 top-0 opacity-10 pointer-events-none">
+        <span className="material-symbols-outlined text-[120px]">calendar_today</span>
+      </div>
+      <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="text-center md:text-left">
+          <h2 className="font-headline-md font-semibold text-on-primary mb-1">
+            {expired ? 'Google Calendar needs reconnecting' : 'Sync Your Academic Life'}
+          </h2>
+          <p className="text-body-md text-white opacity-90">
+            {expired
+              ? 'New changes are not reaching your calendar.'
+              : 'Connect Google Calendar to see your classes, exams and deadlines there.'}
+          </p>
+        </div>
+        <Link to="/settings">
+          <Button variant="secondary" size="lg">
+            <Calendar size={18} />
+            {expired ? 'Reconnect' : 'Connect Google Calendar'}
+          </Button>
+        </Link>
+      </div>
+    </Card>
+  );
+}
 
 export function Dashboard() {
-  const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<DashboardAnalytics | null>(null);
   const [error, setError] = useState('');
 
+  const load = () =>
+    analyticsApi.getDashboard().then(
+      (result) => {
+        setData(result);
+        setError('');
+      },
+      (e) => setError(e.message || 'Failed to load the dashboard')
+    );
+
   useEffect(() => {
-    loadAnalytics();
+    load();
   }, []);
 
-  const loadAnalytics = async () => {
-    try {
-      setLoading(true);
-      const data = await analyticsApi.getDashboard();
-      setAnalytics(data);
-    } catch (err: any) {
-      console.error('Error loading analytics:', err);
-      setError(err.message || 'Failed to load dashboard data');
-      // Use mock data for development
-      setAnalytics(getMockAnalytics());
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
+  if (!data) {
     return (
       <StudentLayout>
-        <div className="flex items-center justify-center h-64">
-          <Spinner size="lg" />
-        </div>
+        {error ? (
+          <div className="text-center py-12">
+            <AlertCircle className="w-12 h-12 text-error mx-auto mb-4" />
+            <p className="text-on-surface-variant mb-4">{error}</p>
+            <Button onClick={load}>Try again</Button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center h-64">
+            <Spinner size="lg" />
+          </div>
+        )}
       </StudentLayout>
     );
   }
 
-  if (error && !analytics) {
-    return (
-      <StudentLayout>
-        <div className="text-center py-12">
-          <AlertCircle className="w-12 h-12 text-error mx-auto mb-4" />
-          <p className="text-on-surface-variant">Failed to load dashboard</p>
-          <Button onClick={loadAnalytics} className="mt-4">
-            Try Again
-          </Button>
-        </div>
-      </StudentLayout>
-    );
-  }
+  const { streak, week } = data;
 
   return (
     <StudentLayout>
       <div className="space-y-6">
-        {/* Calendar Connection Banner */}
-        <Card
-          variant="glass"
-          className="gradient-primary p-6 relative overflow-hidden border-0"
-        >
-          <div className="absolute right-0 top-0 opacity-10 pointer-events-none">
-            <span className="material-symbols-outlined text-[120px]">calendar_today</span>
-          </div>
-          <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="text-center md:text-left">
-              <h2 className="font-headline-md font-semibold text-on-primary mb-1">
-                Sync Your Academic Life
-              </h2>
-              <p className="text-body-md text-white opacity-90">
-                Connect Google Calendar to automatically track extractions, deadlines, and study
-                sessions.
-              </p>
-            </div>
-            <Link to="/settings">
-              <Button variant="secondary" size="lg">
-                <Calendar size={18} />
-                Connect Google Calendar
-              </Button>
-            </Link>
-          </div>
-        </Card>
+        <CalendarBanner calendar={data.calendar} />
 
-        {/* Dashboard Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left Column: Upcoming Week & Deadlines */}
           <div className="lg:col-span-7 space-y-6">
-            {/* Upcoming Week */}
-            <Card variant="default" className="card-hover">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="font-headline-md text-on-surface font-semibold">
-                  Upcoming Week
-                </h3>
-                <Link to="/planner" className="text-primary text-sm hover:opacity-80 smooth-transition font-medium">
-                  View Timetable →
-                </Link>
-              </div>
+            <Section title="Next 7 days" link={{ to: '/planner', label: 'Study planner' }}>
+              {data.schedule.length > 0 ? (
+                <ul className="space-y-3">
+                  {data.schedule.map((item) => (
+                    <ScheduleRow key={`${item.kind}-${item.date}-${item.startTime}-${item.title}`} item={item} today={data.today} />
+                  ))}
+                </ul>
+              ) : (
+                <Empty to="/extraction" action="Upload a timetable">
+                  No classes or study sessions coming up.
+                </Empty>
+              )}
+            </Section>
 
-              <div className="space-y-3">
-                {getMockClasses().map((classItem, index) => (
-                  <div
-                    key={index}
-                    className="flex items-start gap-4 p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container smooth-transition cursor-pointer"
-                  >
-                    <div className="flex flex-col items-center justify-center w-12 h-12 rounded-xl bg-primary-light text-primary flex-shrink-0">
-                      <span className="font-label-md font-bold text-xs">{classItem.dayShort}</span>
-                      <span className="font-headline-md text-lg">{classItem.date}</span>
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex justify-between items-start mb-2">
-                        <div>
-                          <h4 className="font-label-md font-semibold text-on-surface">
-                            {classItem.subject}
-                          </h4>
-                          <p className="font-body-sm text-on-surface-variant flex items-center gap-1.5 mt-1">
-                            <Clock size={14} />
-                            {classItem.time}
-                          </p>
-                        </div>
-                        <Badge size="sm" variant="neutral">
-                          {classItem.type}
-                        </Badge>
-                      </div>
-                      <p className="font-body-sm text-on-surface-variant flex items-center gap-1.5">
-                        <MapPin size={14} />
-                        {classItem.location}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Card>
+            <Section title="Exams and deadlines" link={{ to: '/schedule?tab=exams', label: 'My schedule' }}>
+              {data.upcoming.length > 0 ? (
+                <ul className="space-y-3">
+                  {data.upcoming.map((item) => (
+                    <UpcomingRow key={item.id} item={item} />
+                  ))}
+                </ul>
+              ) : (
+                <Empty to="/extraction" action="Upload an exam schedule">
+                  Nothing due.
+                </Empty>
+              )}
+            </Section>
 
-            {/* Urgent Deadline */}
-            <Card className="bg-tertiary-light card-hover">
-              <div className="flex items-center gap-3 mb-5">
-                <div className="p-2 rounded-xl bg-tertiary/10">
-                  <AlertTriangle className="text-tertiary" size={24} />
-                </div>
-                <h3 className="font-headline-md text-on-surface font-semibold">
-                  Urgent Deadline
-                </h3>
-              </div>
-
-              <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-                <div>
-                  <h4 className="font-label-md font-bold text-on-surface text-lg">
-                    DBMS Assignment 2
-                  </h4>
-                  <p className="font-body-md text-on-surface-variant mt-1">
-                    SQL Queries & Normalization
-                  </p>
-                </div>
-
-                <div className="flex gap-2">
-                  <div className="flex flex-col items-center justify-center w-14 h-14 rounded-xl bg-surface-container-low shadow-sm">
-                    <span className="font-headline-md font-bold text-error text-xl">02</span>
-                    <span className="font-label-sm text-outline text-[10px]">DAYS</span>
-                  </div>
-                  <div className="flex flex-col items-center justify-center w-14 h-14 rounded-xl bg-surface-container-low shadow-sm">
-                    <span className="font-headline-md font-bold text-error text-xl">14</span>
-                    <span className="font-label-sm text-outline text-[10px]">HOURS</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-6 flex justify-end">
-                <Link to="/flashcards">
-                  <Button variant="outline" size="md">
-                    Start Flashcards
-                  </Button>
-                </Link>
-              </div>
-            </Card>
+            <Section title="Subject performance">
+              {data.subjectPerformance.length > 0 ? (
+                <PerformanceTable subjects={data.subjectPerformance} />
+              ) : (
+                <Empty to="/quizzes" action="Take a quiz">
+                  Quiz scores and exam results appear here.
+                </Empty>
+              )}
+            </Section>
           </div>
 
-          {/* Right Column: Analytics & Extractions */}
           <div className="lg:col-span-5 space-y-6">
-            {/* Learning Analytics */}
-            <Card variant="default" className="card-hover">
-              <h3 className="font-headline-md text-on-surface mb-5 font-semibold">
-                Learning Analytics
-              </h3>
+            <Section title="This week">
+              <div className="grid grid-cols-2 gap-4 mb-5">
+                <Stat label="Study time" value={formatHours(week.minutes)} note={`${formatHours(week.lastWeekMinutes)} last week`} />
+                <Stat
+                  label="Study streak"
+                  value={`${streak.current} ${streak.current === 1 ? 'day' : 'days'}`}
+                  note={`Longest: ${streak.longest}`}
+                />
+              </div>
+              <WeekChart days={week.days} today={data.today} />
+              <p className="text-xs text-on-surface-variant mt-4">
+                Time comes from completed planner sessions. Quizzes and flashcard reviews also count towards your streak.
+              </p>
+            </Section>
 
-              {/* Study Streak */}
-              <div className="mb-6">
-                <div className="flex justify-between items-end mb-3">
-                  <h4 className="font-label-sm text-outline tracking-wide">
-                    STUDY STREAK
-                  </h4>
-                  <span className="font-headline-md font-bold text-secondary text-xl">
-                    {analytics?.studyStreak.currentStreak || 5} Days
-                  </span>
-                </div>
-                <div className="flex gap-1.5">
-                  {(analytics?.studyStreak.streakDays || [
-                    true,
-                    true,
-                    true,
-                    true,
-                    true,
-                    false,
-                    false,
-                  ]).map((active, index) => (
-                    <div
-                      key={index}
-                      className={`h-2 flex-1 rounded-full smooth-transition ${
-                        active ? 'bg-secondary shadow-sm' : 'bg-surface-variant'
-                      }`}
-                    />
+            <Section title="Weak topics">
+              <WeakTopics topics={data.weakTopics} />
+            </Section>
+
+            <Section title="Recent extractions" link={{ to: '/extraction', label: 'Extraction' }}>
+              {data.recentExtractions.length > 0 ? (
+                <ul className="space-y-3">
+                  {data.recentExtractions.map((extraction) => (
+                    <ExtractionRow key={extraction.id} extraction={extraction} />
                   ))}
-                </div>
-              </div>
-
-              {/* Weak Topics */}
-              <div>
-                <h4 className="font-label-sm text-outline tracking-wide mb-4">
-                  WEAK TOPICS TO REVIEW
-                </h4>
-                <div className="flex flex-wrap gap-2">
-                  {(analytics?.weakTopics || getMockWeakTopics()).map((topic, index) => (
-                    <Badge
-                      key={index}
-                      variant={
-                        topic.confidence < 0.5
-                          ? 'error'
-                          : topic.confidence < 0.7
-                          ? 'warning'
-                          : 'neutral'
-                      }
-                      className="flex items-center gap-1.5"
-                    >
-                      {topic.confidence < 0.5 ? (
-                        <TrendingDown size={12} />
-                      ) : topic.confidence < 0.7 ? (
-                        <Minus size={12} />
-                      ) : (
-                        <TrendingUp size={12} />
-                      )}
-                      {topic.topic}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            </Card>
-
-            {/* Recent Extractions */}
-            <Card variant="default" className="card-hover">
-              <div className="flex justify-between items-center mb-5">
-                <h3 className="font-headline-md text-on-surface font-semibold">
-                  Recent Extractions
-                </h3>
-                <Link to="/extraction" className="text-primary text-sm hover:opacity-80 smooth-transition font-medium">
-                  View All →
-                </Link>
-              </div>
-
-              <div className="space-y-3">
-                {(analytics?.recentExtractions || getMockExtractions()).map((extraction) => (
-                  <div
-                    key={extraction.id}
-                    className="flex items-center justify-between p-3 rounded-xl hover:bg-surface-container-low smooth-transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="p-2.5 rounded-xl bg-primary-light text-primary">
-                        <span className="material-symbols-outlined text-[20px]">
-                          {getExtractionIcon(extraction.documentType)}
-                        </span>
-                      </div>
-                      <div>
-                        <p className="font-label-md text-on-surface font-semibold">
-                          {getExtractionTitle(extraction.documentType)}
-                        </p>
-                        <p className="font-body-sm text-on-surface-variant">
-                          {formatTimeAgo(extraction.uploadedAt)}
-                        </p>
-                      </div>
-                    </div>
-                    <Badge
-                      variant={
-                        extraction.status === 'confirmed'
-                          ? 'success'
-                          : extraction.status === 'needs_review'
-                          ? 'warning'
-                          : 'neutral'
-                      }
-                      className="flex items-center gap-1"
-                    >
-                      {extraction.status === 'confirmed' ? (
-                        <>
-                          <CheckCircle size={12} />
-                          Confirmed
-                        </>
-                      ) : extraction.status === 'needs_review' ? (
-                        <>
-                          <AlertCircle size={12} />
-                          Review
-                        </>
-                      ) : (
-                        'Processing'
-                      )}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-
+                </ul>
+              ) : (
+                <p className="text-sm text-on-surface-variant">Nothing uploaded yet.</p>
+              )}
               <Link to="/extraction">
-                <Button variant="outline" fullWidth className="mt-5" size="md">
+                <Button variant="outline" fullWidth className="mt-5">
                   <Upload size={18} />
-                  Upload New Document
+                  Upload document
                 </Button>
               </Link>
-            </Card>
+            </Section>
           </div>
         </div>
       </div>
@@ -332,115 +190,118 @@ export function Dashboard() {
   );
 }
 
-// Mock data helpers
-function getMockAnalytics(): DashboardAnalytics {
-  return {
-    studyStreak: {
-      currentStreak: 5,
-      longestStreak: 12,
-      streakDays: [true, true, true, true, true, false, false],
-    },
-    weeklyStudyHours: {
-      thisWeek: 15,
-      lastWeek: 12,
-      data: [2, 3, 2, 4, 2, 1, 1],
-    },
-    weakTopics: getMockWeakTopics(),
-    upcomingDeadlines: [],
-    recentExtractions: getMockExtractions(),
-    subjectPerformance: [],
-  };
+function Section({ title, link, children }: { title: string; link?: { to: string; label: string }; children: ReactNode }) {
+  return (
+    <Card>
+      <div className="flex justify-between items-center gap-4 mb-5">
+        <h2 className="font-headline-md text-on-surface font-semibold">{title}</h2>
+        {link && (
+          <Link to={link.to} className="text-primary text-sm font-medium hover:underline">
+            {link.label} →
+          </Link>
+        )}
+      </div>
+      {children}
+    </Card>
+  );
 }
 
-function getMockWeakTopics() {
-  return [
-    { topic: 'Operating Systems', confidence: 0.45, source: 'quiz_results' as const, recentScore: 40 },
-    { topic: 'Data Structures', confidence: 0.62, source: 'extracted_results' as const, recentScore: 62 },
-    { topic: 'Computer Networks', confidence: 0.75, source: 'quiz_results' as const },
-  ];
+function Empty({ to, action, children }: { to: string; action: string; children: ReactNode }) {
+  return (
+    <p className="text-sm text-on-surface-variant">
+      {children}{' '}
+      <Link to={to} className="font-medium text-primary hover:underline">
+        {action}
+      </Link>
+    </p>
+  );
 }
 
-function getMockExtractions() {
-  return [
-    {
-      id: '1',
-      documentType: 'timetable' as const,
-      status: 'confirmed' as const,
-      uploadedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: '2',
-      documentType: 'result' as const,
-      status: 'needs_review' as const,
-      uploadedAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: '3',
-      documentType: 'exam_schedule' as const,
-      status: 'confirmed' as const,
-      uploadedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
+function Stat({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div>
+      <p className="text-sm text-on-surface-variant">{label}</p>
+      <p className="text-2xl font-bold text-on-surface">{value}</p>
+      <p className="text-xs text-on-surface-variant">{note}</p>
+    </div>
+  );
 }
 
-function getMockClasses() {
-  return [
-    {
-      dayShort: 'MON',
-      date: '12',
-      subject: 'Database Management Systems',
-      time: '10:00 AM - 11:30 AM',
-      type: 'LECTURE',
-      location: 'Room 402, CS Block',
-    },
-    {
-      dayShort: 'MON',
-      date: '12',
-      subject: 'Operating Systems',
-      time: '1:00 PM - 3:00 PM',
-      type: 'LAB',
-      location: 'Lab 3, IT Block',
-    },
-  ];
+function DateTile({ date }: { date: string }) {
+  return (
+    <span className="flex flex-col items-center justify-center w-12 h-12 rounded-xl bg-primary-light text-primary shrink-0">
+      <span className="font-bold text-xs">{formatDate(date, { weekday: 'short' })}</span>
+      <span className="text-lg leading-tight">{formatDate(date, { day: 'numeric' })}</span>
+    </span>
+  );
 }
 
-function getExtractionIcon(type: string) {
-  switch (type) {
-    case 'timetable':
-      return 'table_chart';
-    case 'result':
-      return 'receipt_long';
-    case 'exam_schedule':
-      return 'event_note';
-    case 'deadline':
-      return 'assignment';
-    default:
-      return 'description';
-  }
+function ScheduleRow({ item, today }: { item: ScheduleItem; today: string }) {
+  return (
+    <li className="flex items-start gap-4 p-3.5 rounded-xl bg-surface-container-low">
+      <DateTile date={item.date} />
+      <div className="flex-1 min-w-0">
+        <p className="font-semibold text-on-surface break-words">{item.title}</p>
+        <p className="text-sm text-on-surface-variant flex flex-wrap items-center gap-3 mt-1">
+          <span className="flex items-center gap-1.5">
+            <Clock size={14} />
+            {item.date === today && 'Today, '}
+            {item.startTime}–{item.endTime}
+          </span>
+          {item.location && (
+            <span className="flex items-center gap-1.5">
+              <MapPin size={14} />
+              {item.location}
+            </span>
+          )}
+        </p>
+        {item.detail && <p className="text-sm text-on-surface-variant mt-1">{item.detail}</p>}
+      </div>
+      <Badge size="sm" variant={item.kind === 'study' ? 'info' : 'neutral'}>
+        {item.kind === 'study' ? 'Study' : 'Class'}
+      </Badge>
+    </li>
+  );
 }
 
-function getExtractionTitle(type: string) {
-  switch (type) {
-    case 'timetable':
-      return 'Fall 2024 Timetable';
-    case 'result':
-      return 'Midterm Results';
-    case 'exam_schedule':
-      return 'Finals Date-sheet';
-    case 'deadline':
-      return 'Assignment Deadline';
-    default:
-      return 'Document';
-  }
+function UpcomingRow({ item }: { item: UpcomingItem }) {
+  const left = item.daysLeft === 0 ? 'Today' : item.daysLeft === 1 ? 'Tomorrow' : `${item.daysLeft} days`;
+  return (
+    <li className="flex items-center gap-4 p-3.5 rounded-xl bg-surface-container-low">
+      <span className="p-2.5 rounded-xl bg-primary-light text-primary shrink-0">
+        {item.kind === 'exam' ? <BookOpen size={20} /> : <FileText size={20} />}
+      </span>
+      <div className="flex-1 min-w-0">
+        <p className="font-semibold text-on-surface break-words">{item.title}</p>
+        <p className="text-sm text-on-surface-variant">
+          {item.kind === 'exam' ? 'Exam' : item.subject || 'Deadline'} ·{' '}
+          {formatDate(item.date, { day: 'numeric', month: 'short' })}
+          {item.time && `, ${item.time}`}
+        </p>
+      </div>
+      <Badge variant={item.daysLeft <= 3 ? 'error' : item.daysLeft <= 7 ? 'warning' : 'neutral'}>{left}</Badge>
+    </li>
+  );
 }
 
-function formatTimeAgo(dateString: string) {
-  const date = new Date(dateString);
-  const now = new Date();
-  const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-
-  if (seconds < 60) return 'Just now';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-  return `${Math.floor(seconds / 86400)}d ago`;
+function ExtractionRow({ extraction }: { extraction: RecentExtraction }) {
+  const status = STATUS[extraction.status] ?? { label: 'Processing', variant: 'neutral' as const };
+  return (
+    <li className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <p className="font-semibold text-on-surface truncate">{extraction.fileName}</p>
+        <p className="text-sm text-on-surface-variant">
+          {DOCUMENT_LABELS[extraction.documentType] ?? 'Document'} · {formatTimeAgo(extraction.uploadedAt)}
+        </p>
+      </div>
+      <span className="flex items-center gap-3 shrink-0">
+        <Badge variant={status.variant}>{status.label}</Badge>
+        {['needs_review', 'pending', 'processing'].includes(extraction.status) && (
+          <Link to={`/extraction?job=${extraction.id}`} className="text-sm font-medium text-primary hover:underline">
+            Open<span className="sr-only"> {extraction.fileName}</span>
+          </Link>
+        )}
+      </span>
+    </li>
+  );
 }
