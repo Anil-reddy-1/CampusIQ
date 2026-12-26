@@ -21,7 +21,8 @@ function validate(schema, property = 'body') {
       return next(new ValidationError('Validation failed', details));
     }
 
-    req[property] = value;
+    // Express 5 defines req.query as a getter, so plain assignment would not stick.
+    Object.defineProperty(req, property, { value, writable: true, configurable: true, enumerable: true });
     return next();
   };
 }

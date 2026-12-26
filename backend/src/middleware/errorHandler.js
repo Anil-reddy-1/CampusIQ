@@ -24,8 +24,9 @@ function notFoundHandler(req, res, next) {
  */
 function errorHandler(err, req, res, next) {
   // Default error values
-  let statusCode = err.statusCode || err.status || 500;
-  let code = err.code || 'INTERNAL_ERROR';
+  // Errors of unknown origin, such as an AI provider's, must not choose the status sent to the client.
+  let statusCode = 500;
+  let code = 'INTERNAL_ERROR';
   let message = err.message || 'An unexpected error occurred';
   let errors = null;
 
@@ -74,7 +75,8 @@ function errorHandler(err, req, res, next) {
         message = 'Invalid data format provided.';
         break;
       default:
-        statusCode = 400;
+        // Classes 22 (bad data) and 23 (broken constraint) come from the request; the rest are ours.
+        statusCode = /^2[23]/.test(err.code) ? 400 : 500;
         code = 'DATABASE_ERROR';
         message = 'Database operation failed.';
         break;
@@ -87,10 +89,16 @@ function errorHandler(err, req, res, next) {
     message = 'Invalid JSON payload in request body';
   }
   // 6. Payload size limit exceeded
-  else if (err.type === 'entity.too.large' || err.status === 413) {
+  else if (err.type === 'entity.too.large') {
     statusCode = 413;
     code = 'PAYLOAD_TOO_LARGE';
     message = 'Request payload size exceeds server limit';
+  }
+  // 7. Other malformed requests: body-parser marks its errors as safe to expose
+  else if (err instanceof URIError || (err.type && err.expose && err.status >= 400 && err.status < 500)) {
+    statusCode = err.status || 400;
+    code = 'BAD_REQUEST';
+    message = 'The request could not be read.';
   }
 
   // Log error context
