@@ -1,4 +1,5 @@
 import apiClient from './client';
+import { browserTimezone } from '../../utils/time';
 import type { ApiResponse, ChatResponse, ChatMessage } from '../../types';
 
 export const chatApi = {
@@ -11,7 +12,7 @@ export const chatApi = {
   }): Promise<ChatResponse> => {
     const response = await apiClient.post<ApiResponse<ChatResponse>>(
       '/chat/message',
-      data
+      { ...data, timezone: browserTimezone() }
     );
     return response.data.data!;
   },

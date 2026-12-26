@@ -198,6 +198,7 @@ export interface SearchResult {
 export type MessageRole = 'user' | 'assistant';
 
 export interface Citation {
+  number: number;
   documentId: string;
   documentTitle: string;
   pageReference?: number;

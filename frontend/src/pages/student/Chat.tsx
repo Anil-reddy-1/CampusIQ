@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { StudentLayout } from '../../components/layout';
 import { Card, Button } from '../../components/ui';
 import { Send, Sparkles, FileText, ExternalLink, Plus } from 'lucide-react';
@@ -11,6 +12,9 @@ export function Chat() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string>('');
+  const [historyLoading, setHistoryLoading] = useState(true);
+  // Changes with each new chat, so late answers to an earlier one are ignored.
+  const chatNumber = useRef(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -33,17 +37,23 @@ export function Chat() {
   }, [input]);
 
   const loadHistory = async () => {
+    const chat = chatNumber.current;
     try {
       const history = await chatApi.getHistory({ limit: 50 });
+      if (chat !== chatNumber.current) return;
       setMessages(history.messages);
+      setConversationId(history.messages[0]?.conversationId ?? '');
     } catch (error: any) {
       // Start with empty conversation
       console.error('Failed to load history:', error);
+    } finally {
+      setHistoryLoading(false);
     }
   };
 
   const handleSend = async () => {
-    if (!input.trim() || loading) return;
+    if (!input.trim() || loading || historyLoading) return;
+    const chat = chatNumber.current;
 
     const userMessage = input.trim();
     setInput('');
@@ -64,6 +74,7 @@ export function Chat() {
         message: userMessage,
         conversationId: conversationId || undefined,
       });
+      if (chat !== chatNumber.current) return;
 
       if (!conversationId) {
         setConversationId(response.conversationId);
@@ -80,11 +91,13 @@ export function Chat() {
       };
       setMessages((prev) => [...prev, assistantMessage]);
     } catch (error: any) {
+      if (chat !== chatNumber.current) return;
       toast.error(error.message || 'Failed to send message');
       // Remove optimistic message on error
       setMessages((prev) => prev.filter((m) => m.id !== tempUserMessage.id));
+      setInput((current) => current || userMessage);
     } finally {
-      setLoading(false);
+      if (chat === chatNumber.current) setLoading(false);
     }
   };
 
@@ -97,9 +110,9 @@ export function Chat() {
 
   const suggestedPrompts = [
     'Explain process scheduling in Operating Systems',
-    'Create a quiz on Database Normalization',
-    'Generate a study plan for my upcoming exams',
-    'What are my weak topics based on recent quizzes?',
+    'When is my next exam?',
+    'What classes do I have tomorrow?',
+    'Which subjects did I score lowest in?',
   ];
 
   return (
@@ -116,6 +129,8 @@ export function Chat() {
           <Button
             variant="outline"
             onClick={() => {
+              chatNumber.current++;
+              setLoading(false);
               setMessages([]);
               setConversationId('');
               setInput('');
@@ -193,11 +208,12 @@ export function Chat() {
               />
               <Button
                 onClick={handleSend}
-                disabled={!input.trim() || loading}
+                disabled={!input.trim() || loading || historyLoading}
+                aria-label="Send message"
                 size="lg"
                 className="h-12 w-12 p-0"
               >
-                <Send size={20} />
+                <Send size={20} className="shrink-0" />
               </Button>
             </div>
             <p className="text-xs text-on-surface-variant mt-2">
@@ -301,7 +317,9 @@ function MessageContent({ content }: { content: string }) {
         <span key={index}>
           {part.split('\n').map((line, i) => (
             <span key={i}>
-              {line}
+              {line.split(/(\*\*[^*]+\*\*)/g).map((text, j) =>
+                /^\*\*[^*]+\*\*$/.test(text) ? <strong key={j}>{text.slice(2, -2)}</strong> : text
+              )}
               {i < part.split('\n').length - 1 && <br />}
             </span>
           ))}
@@ -315,18 +333,18 @@ function MessageContent({ content }: { content: string }) {
 
 function CitationChip({ citation }: { citation: Citation }) {
   return (
-    <button className="flex items-center gap-2 px-3 py-1.5 bg-surface-variant/50 hover:bg-surface-variant rounded-lg transition-colors text-left">
+    <Link to="/documents" title={citation.snippet} className="flex items-center gap-2 px-3 py-1.5 bg-surface-variant/50 hover:bg-surface-variant rounded-lg transition-colors text-left">
       <FileText size={14} className="text-primary flex-shrink-0" />
       <div className="flex-1 min-w-0">
         <p className="text-xs font-medium text-on-surface truncate">
-          {citation.documentTitle}
+          [{citation.number}] {citation.documentTitle}
         </p>
         {citation.pageReference && (
           <p className="text-xs text-on-surface-variant">Page {citation.pageReference}</p>
         )}
       </div>
       <ExternalLink size={12} className="text-on-surface-variant flex-shrink-0" />
-    </button>
+    </Link>
   );
 }
 
