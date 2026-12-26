@@ -18,7 +18,7 @@ services:
       VITE_FIREBASE_MEASUREMENT_ID: ${VITE_FIREBASE_MEASUREMENT_ID}
       VITE_BACKEND_URL: ${VITE_BACKEND_URL:-http://localhost:5000/api}
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     develop:
       watch:
         - path: ./frontend/package.json
@@ -28,8 +28,8 @@ services:
         - path: ./frontend/src
           action: sync
           target: /app/src
-
   api:
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -48,18 +48,28 @@ services:
       DATABASE_NAME: ${DATABASE_NAME:-campusiq}
       DB_PORT: ${DB_PORT:-5432}
       DB_PASS: ${DB_PASS}
+      DB_SSL: ${DB_SSL:-false}
       REDIS_URI: ${REDIS_URI}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID}
       FIREBASE_CLIENT_EMAIL: ${FIREBASE_CLIENT_EMAIL}
       FIREBASE_PRIVATE_KEY: ${FIREBASE_PRIVATE_KEY}
       CLIENT_URL: ${CLIENT_URL:-http://localhost:5173}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
-      GEMINI_MODEL: ${GEMINI_MODEL}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET}
       BREVO_API_KEY: ${BREVO_API_KEY}
       BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL}
       BREVO_SENDER_NAME: ${BREVO_SENDER_NAME}
     ports:
-      - "${PORT:-5000}:${PORT:-5000}"
+      - "127.0.0.1:${PORT:-5000}:${PORT:-5000}"
+    volumes:
+      - ./backend/src:/app/src
     develop:
       watch:
         - path: ./backend/package.json
@@ -71,9 +81,8 @@ services:
           target: /app/src
 
   db:
-    image: postgres:15-alpine
+    image: pgvector/pgvector:pg15
     restart: always
-    user: postgres
     environment:
       POSTGRES_DB: ${DATABASE_NAME:-campusiq}
       POSTGRES_USER: ${DB_USER_NAME:-postgres}
@@ -85,7 +94,8 @@ services:
       retries: 5
       start_period: 10s
     ports:
-      - "${DB_PORT:-5432}:5432"
+      # DB_PORT is the port the API connects to; change DB_HOST_PORT if 5432 is taken on this machine.
+      - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
 
