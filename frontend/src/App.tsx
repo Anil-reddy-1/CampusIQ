@@ -13,7 +13,9 @@ import { Documents } from "./pages/student/Documents";
 import { Planner } from "./pages/student/Planner";
 import { Quizzes } from "./pages/student/Quizzes";
 import { Flashcards } from "./pages/student/Flashcards";
+import { Schedule } from "./pages/student/Schedule";
 import { Settings } from "./pages/student/Settings";
+import { CalendarCallback } from "./pages/student/CalendarCallback";
 import { UserManagement } from "./pages/admin/UserManagement";
 import { ExtractionMetrics } from "./pages/admin/ExtractionMetrics";
 import { SystemHealth } from "./pages/admin/SystemHealth";
@@ -110,6 +112,14 @@ function App() {
             }
           />
           <Route
+            path="/schedule"
+            element={
+              <ProtectedRoute>
+                <Schedule />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/planner"
             element={
               <ProtectedRoute>
@@ -138,6 +148,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <Settings />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/settings/calendar"
+            element={
+              <ProtectedRoute>
+                <CalendarCallback />
               </ProtectedRoute>
             }
           />
