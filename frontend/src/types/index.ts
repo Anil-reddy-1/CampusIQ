@@ -155,17 +155,29 @@ export type ScheduleKind = keyof ScheduleRecords;
 
 // ==================== Calendar Types ====================
 
-export interface CalendarConnection {
-  id: string;
-  userId: string;
-  calendarId: string;
-  status: 'active' | 'revoked';
-  connectedAt: string;
+/** expired: Google no longer accepts our access, so the student must reconnect. */
+export interface CalendarSummary {
+  /** Whether this server has Google credentials. */
+  configured: boolean;
+  status: 'disconnected' | 'active' | 'expired';
+}
+
+export interface CalendarStatus extends CalendarSummary {
+  // Present once connected
+  calendarName?: string;
+  timezone?: string;
+  connectedAt?: string;
+  lastSyncedAt?: string | null;
+  lastError?: string | null;
+  syncing?: boolean;
+  /** Changes not yet in Google Calendar. */
+  pending?: number;
 }
 
 export interface CalendarSyncResult {
   eventsCreated: number;
   eventsUpdated: number;
+  eventsDeleted: number;
   eventsFailed: number;
 }
 
