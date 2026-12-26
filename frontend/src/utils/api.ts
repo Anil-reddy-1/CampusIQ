@@ -23,7 +23,7 @@ async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.message || `API error: ${response.statusText}`);
+    throw new Error(errorData.error?.message || `API error: ${response.statusText}`);
   }
 
   return response.json();

@@ -5,15 +5,15 @@ import { api } from "../utils/api";
 
 interface BackendProfile {
   id: string;
-  firebase_uid: string;
+  firebaseUid: string;
   email: string;
   name: string;
   role: "student" | "admin";
   department: string | null;
-  avatar_url: string | null;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
+  avatarUrl: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 interface AuthContextType {
@@ -21,7 +21,10 @@ interface AuthContextType {
   profile: BackendProfile | null;
   loading: boolean;
   error: string | null;
+  emailVerified: boolean;
   logout: () => Promise<void>;
+  /** Check again whether the email is verified, and finish signing in if so. */
+  refreshUser: () => Promise<boolean>;
   refreshProfile: () => Promise<void>;
 }
 
@@ -30,6 +33,8 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<BackendProfile | null>(null);
+  // Firebase updates the user object in place, so React needs its own copy of this.
+  const [emailVerified, setEmailVerified] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,24 +49,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  /** Create the profile on first sign-in, then load it. */
+  const loadAccount = async () => {
+    try {
+      await api.syncUser();
+      await fetchProfile();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
-      if (user) {
-        // Sync user to backend, then fetch profile
-        try {
-          await api.syncUser();
-          await fetchProfile();
-        } catch (err: any) {
-          setError(err.message);
-        }
+      setEmailVerified(Boolean(user?.emailVerified));
+      if (user?.emailVerified) {
+        await loadAccount();
       } else {
+        // Not until the email is verified: by then the sign-up form has also set the name.
         setProfile(null);
         setError(null);
       }
       setLoading(false);
     });
     return unsubscribe;
+    // Subscribe once; the functions used only call state setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const logout = async () => {
@@ -69,12 +82,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(null);
   };
 
+  const refreshUser = async () => {
+    const user = auth.currentUser;
+    await user?.reload();
+    if (!user?.emailVerified) return false;
+    // The current token still says unverified.
+    await user.getIdToken(true);
+    await loadAccount();
+    setEmailVerified(true);
+    return true;
+  };
+
   const refreshProfile = async () => {
     await fetchProfile();
   };
 
   return (
-    <AuthContext.Provider value={{ firebaseUser, profile, loading, error, logout, refreshProfile }}>
+    <AuthContext.Provider value={{ firebaseUser, profile, emailVerified, loading, error, logout, refreshUser, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   );
