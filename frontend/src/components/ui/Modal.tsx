@@ -60,11 +60,14 @@ export const Modal: React.FC<ModalProps> = ({
 
       {/* Modal */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className={`relative w-full ${sizeClasses[size]} bg-surface rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto custom-scrollbar smooth-transition transform`}
       >
         {/* Header */}
         {(title || showCloseButton) && (
-          <div className="flex items-center justify-between p-6 border-b border-outline-variant/30">
+          <div className="flex items-center justify-between p-6 border-b border-outline-variant">
             {title && <h2 className="font-headline-md text-on-surface font-semibold">{title}</h2>}
             {showCloseButton && (
               <button
