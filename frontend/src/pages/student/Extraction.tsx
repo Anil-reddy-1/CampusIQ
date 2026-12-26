@@ -1,21 +1,44 @@
-import { useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { StudentLayout } from '../../components/layout';
 import { Card, Button, Spinner } from '../../components/ui';
 import { Upload, Camera, FileText, AlertCircle, CheckCircle, X } from 'lucide-react';
 import { extractionApi } from '../../services/api';
 import { toast } from 'react-toastify';
 import type { ExtractionJob, DocumentType } from '../../types';
+import { ExtractionForm } from './ExtractionForm';
+import { toFormValues, toPayload, type ExtractableType, type FormValues, type Row } from './extractionFields';
+import { TimetableChoices } from './TimetableChoices';
+import { choiceGroups, isAttended, type Answers, type ChoiceGroup } from './choiceGroups';
+
+const POLL_INTERVAL_MS = 2000;
+// Five minutes: the server may try two models, twice.
+const MAX_POLLS = 150;
+// A phone changing networks shouldn't lose the job.
+const MAX_FAILED_POLLS = 5;
 
 export function Extraction() {
   const navigate = useNavigate();
-  const [view, setView] = useState<'upload' | 'review' | 'processing'>('upload');
+  // The job is in the URL, so a reload or a link from the dashboard can pick it up again.
+  const [params, setParams] = useSearchParams();
+  const [resumedJob] = useState(params.get('job'));
+  const [view, setView] = useState<'upload' | 'review' | 'processing'>(resumedJob ? 'processing' : 'upload');
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [documentType, setDocumentType] = useState<DocumentType | ''>('');
-  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadProgress, setUploadProgress] = useState(resumedJob ? 100 : 0);
   const [extractionJob, setExtractionJob] = useState<ExtractionJob | null>(null);
-  const [extractedData, setExtractedData] = useState<any>(null);
+  const [formValues, setFormValues] = useState<FormValues | null>(null);
+  // Read once from the extraction, so editing a class can't change the questions.
+  const [groups, setGroups] = useState<ChoiceGroup[]>([]);
+  const [answers, setAnswers] = useState<Answers>({});
+  const [needsType, setNeedsType] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const pollTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
   const [isDragging, setIsDragging] = useState(false);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -46,20 +69,15 @@ export function Extraction() {
       return;
     }
 
-    // Validate file size (10MB)
-    if (selectedFile.size > 10 * 1024 * 1024) {
-      toast.error('File size must be less than 10MB');
+    const maxMb = selectedFile.type === 'application/pdf' ? 20 : 10;
+    if (selectedFile.size > maxMb * 1024 * 1024) {
+      toast.error(`File size must be less than ${maxMb}MB`);
       return;
     }
 
     setFile(selectedFile);
     
-    // Create preview for images
-    if (selectedFile.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = (e) => setPreviewUrl(e.target?.result as string);
-      reader.readAsDataURL(selectedFile);
-    }
+    setPreviewUrl(URL.createObjectURL(selectedFile));
   };
 
   const handleUpload = async () => {
@@ -76,9 +94,16 @@ export function Extraction() {
         (progress) => setUploadProgress(progress)
       );
 
-      setExtractionJob(job);
+      if (job.needsManualClassification) {
+        setNeedsType(true);
+        setDocumentType(job.detectedType ?? '');
+        setView('upload');
+        return;
+      }
 
-      // Poll for completion
+      setNeedsType(false);
+      setExtractionJob(job);
+      setParams({ job: job.id }, { replace: true });
       pollExtractionStatus(job.id);
     } catch (error: any) {
       toast.error(error.message || 'Upload failed');
@@ -86,32 +111,47 @@ export function Extraction() {
     }
   };
 
-  const pollExtractionStatus = async (jobId: string) => {
-    const maxAttempts = 30;
-    let attempts = 0;
+  const openReview = (job: ExtractionJob) => {
+    setExtractionJob(job);
+    const values = toFormValues(job.documentType as ExtractableType, job.rawExtraction);
+    setFormValues(values);
+    setGroups(choiceGroups(values.rows));
+    setAnswers({});
+    setView('review');
+  };
+
+  const pollExtractionStatus = (jobId: string) => {
+    let polls = 0;
+    let failures = 0;
 
     const poll = async () => {
       try {
         const job = await extractionApi.getJob(jobId);
-        setExtractionJob(job);
-
-        if (job.status === 'needs_review') {
-          setExtractedData(job.rawExtraction);
-          setView('review');
-        } else if (job.status === 'failed') {
-          toast.error('Extraction failed. Please try again or enter data manually.');
-          setView('upload');
-        } else if (job.status === 'processing' || job.status === 'pending') {
-          attempts++;
-          if (attempts < maxAttempts) {
-            setTimeout(poll, 2000);
-          } else {
-            toast.error('Extraction is taking too long. Please check back later.');
-            navigate('/');
-          }
+        failures = 0;
+        if (job.status === 'confirmed') {
+          toast.info('This document is already saved.');
+          resetUpload();
+          return;
+        }
+        // A failed job opens the same form, empty, for manual entry.
+        if (job.status === 'needs_review' || job.status === 'failed') {
+          openReview(job);
+          return;
         }
       } catch (error: any) {
-        toast.error('Failed to check extraction status');
+        failures++;
+        if (error.code === 'NOT_FOUND' || failures >= MAX_FAILED_POLLS) {
+          toast.error(error.message || 'Failed to check extraction status');
+          setView('upload');
+          return;
+        }
+      }
+
+      polls++;
+      if (polls < MAX_POLLS) {
+        pollTimer.current = window.setTimeout(poll, POLL_INTERVAL_MS);
+      } else {
+        toast.error('This is taking longer than usual. Open it from the dashboard later.');
         setView('upload');
       }
     };
@@ -119,37 +159,26 @@ export function Extraction() {
     poll();
   };
 
+  const isShown = (row: Row) => isAttended(row, groups, answers);
+
   const handleConfirm = async () => {
-    if (!extractionJob || !extractedData) return;
+    if (!extractionJob || !formValues) return;
+    const rows = formValues.rows.filter(isShown);
+    if (rows.length === 0) {
+      toast.error('There are no classes to save. Change your choices or add a class.');
+      return;
+    }
 
     try {
-      let result;
-      
-      switch (extractionJob.documentType) {
-        case 'timetable':
-          result = await extractionApi.confirmTimetable(extractionJob.id, {
-            entries: extractedData.entries,
-            semester_start_date: '2024-09-01', // TODO: Add date picker
-            semester_end_date: '2024-12-31',
-          });
-          break;
-        case 'result':
-          result = await extractionApi.confirmResult(extractionJob.id, extractedData);
-          break;
-        case 'exam_schedule':
-          result = await extractionApi.confirmExamSchedule(extractionJob.id, extractedData);
-          break;
-        case 'deadline':
-          result = await extractionApi.confirmDeadline(extractionJob.id, extractedData);
-          break;
-        default:
-          throw new Error('Unknown document type');
-      }
-
-      toast.success(`Confirmed successfully! ${result.createdRecords} records created.`);
+      setSaving(true);
+      const payload = toPayload(extractionJob.documentType as ExtractableType, { ...formValues, rows });
+      const { createdRecords } = await extractionApi.confirm(extractionJob.id, payload);
+      toast.success(`Saved ${createdRecords} ${createdRecords === 1 ? 'record' : 'records'}.`);
       navigate('/');
     } catch (error: any) {
-      toast.error(error.message || 'Failed to confirm extraction');
+      toast.error(error.message || 'Failed to save');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -157,14 +186,11 @@ export function Extraction() {
     if (!extractionJob) return;
 
     try {
-      await extractionApi.reject(extractionJob.id);
+      if (extractionJob.status !== 'failed') await extractionApi.reject(extractionJob.id);
       toast.info('Extraction discarded');
-      setView('upload');
-      setFile(null);
-      setPreviewUrl('');
-      setExtractedData(null);
+      resetUpload();
     } catch (error: any) {
-      toast.error(error.message || 'Failed to reject extraction');
+      toast.error(error.message || 'Failed to discard extraction');
     }
   };
 
@@ -172,9 +198,20 @@ export function Extraction() {
     setFile(null);
     setPreviewUrl('');
     setDocumentType('');
+    setNeedsType(false);
+    setExtractionJob(null);
+    setFormValues(null);
     setUploadProgress(0);
+    setParams({}, { replace: true });
     setView('upload');
   };
+
+  useEffect(() => {
+    if (resumedJob) pollExtractionStatus(resumedJob);
+    return () => window.clearTimeout(pollTimer.current);
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Upload View
   if (view === 'upload') {
@@ -184,6 +221,11 @@ export function Extraction() {
           {/* Document Type Selector */}
           <Card>
             <h3 className="font-headline-md text-on-surface mb-4">What are you uploading?</h3>
+            {needsType && (
+              <p role="alert" className="text-body-sm text-tertiary font-medium mb-3">
+                We couldn't tell what this document is. Choose its type, then upload again.
+              </p>
+            )}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {[
                 { type: 'timetable', label: 'Timetable', icon: 'table_chart' },
@@ -193,6 +235,8 @@ export function Extraction() {
               ].map((item) => (
                 <button
                   key={item.type}
+                  type="button"
+                  aria-pressed={documentType === item.type}
                   onClick={() => setDocumentType(item.type as DocumentType)}
                   className={`p-4 rounded-xl border transition-all ${
                     documentType === item.type
@@ -207,7 +251,7 @@ export function Extraction() {
                 </button>
               ))}
             </div>
-            {!documentType && (
+            {!documentType && !needsType && (
               <p className="text-body-sm text-on-surface-variant mt-3">
                 Or upload first, and we'll auto-detect the type
               </p>
@@ -233,31 +277,42 @@ export function Extraction() {
                     Drop your document here
                   </h3>
                   <p className="text-body-sm text-on-surface-variant mb-4">
-                    or click to browse (JPG, PNG, PDF up to 10MB)
+                    or click to browse (JPG or PNG up to 10MB, PDF up to 20MB)
                   </p>
                   <input
                     type="file"
                     id="file-upload"
-                    className="hidden"
-                    accept="image/*,.pdf"
+                    className="peer sr-only"
+                    accept="image/jpeg,image/png,application/pdf"
                     onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
                   />
-                  <label htmlFor="file-upload" className="cursor-pointer">
+                  <label htmlFor="file-upload" className="inline-block rounded-xl cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-primary">
                     <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl font-medium text-sm bg-primary-light text-primary hover:bg-primary/10 transition-colors">
                       <FileText size={18} />
                       Browse Files
                     </span>
                   </label>
                   <div className="mt-4">
-                    <Button variant="ghost" size="sm">
+                    <input
+                      type="file"
+                      id="camera-upload"
+                      className="peer sr-only"
+                      accept="image/jpeg,image/png"
+                      capture="environment"
+                      onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
+                    />
+                    <label
+                      htmlFor="camera-upload"
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium cursor-pointer text-on-surface-variant hover:bg-surface-container-low peer-focus-visible:ring-2 peer-focus-visible:ring-primary"
+                    >
                       <Camera size={18} />
                       Use Camera
-                    </Button>
+                    </label>
                   </div>
                 </>
               ) : (
                 <div className="space-y-4">
-                  {previewUrl && (
+                  {previewUrl && file.type.startsWith('image/') && (
                     <img
                       src={previewUrl}
                       alt="Preview"
@@ -269,12 +324,13 @@ export function Extraction() {
                     <span className="font-label-md text-on-surface">{file.name}</span>
                     <button
                       onClick={resetUpload}
+                      aria-label="Remove file"
                       className="p-1 hover:bg-surface-container-low rounded"
                     >
                       <X size={16} />
                     </button>
                   </div>
-                  <Button onClick={handleUpload} size="lg">
+                  <Button onClick={handleUpload} size="lg" disabled={needsType && !documentType}>
                     <Upload size={18} />
                     Upload & Extract
                   </Button>
@@ -295,7 +351,6 @@ export function Extraction() {
                   <li>Upload a photo or scan of your document</li>
                   <li>AI extracts structured data in seconds</li>
                   <li>Review and confirm the extracted information</li>
-                  <li>Auto-sync to Google Calendar (if connected)</li>
                 </ul>
               </div>
             </div>
@@ -316,7 +371,7 @@ export function Extraction() {
               Reading your document...
             </h3>
             <p className="text-body-md text-on-surface-variant mb-6">
-              Our AI is extracting structured data. This usually takes 5-15 seconds.
+              Our AI is extracting structured data. This can take a minute or two for a detailed document.
             </p>
             {uploadProgress > 0 && (
               <div className="w-full bg-surface-variant rounded-full h-2 mb-2">
@@ -335,21 +390,26 @@ export function Extraction() {
     );
   }
 
-  // Review View
+  // Review View (also used for manual entry when extraction fails)
+  if (!extractionJob || !formValues) return null;
+  const failed = extractionJob.status === 'failed';
+  const highlight = !failed && extractionJob.confidence !== 'high';
+
   return (
-    <StudentLayout title="Review & Confirm" subtitle="Step 3">
+    <StudentLayout title={failed ? 'Enter Details' : 'Review & Confirm'} subtitle="Step 3">
       <div className="max-w-6xl mx-auto space-y-6">
-        {/* Confidence Banner */}
-        {extractionJob?.confidence === 'low' && (
+        {(failed || highlight) && (
           <Card className="bg-[#fff8f1] border-[#ffead6]">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="text-tertiary-container flex-shrink-0" size={20} />
+            <div className="flex items-start gap-3" role="status">
+              <AlertCircle className="text-tertiary flex-shrink-0" size={20} />
               <div>
                 <h4 className="font-label-md font-bold text-on-surface mb-1">
-                  Low Confidence Detection
+                  {failed ? "We couldn't read this document" : 'Please check every field'}
                 </h4>
                 <p className="text-body-sm text-on-surface-variant">
-                  Please carefully review all highlighted fields. The image quality may affect accuracy.
+                  {failed
+                    ? 'Enter the details below, or discard and try a clearer image.'
+                    : `Our confidence in this extraction is ${extractionJob.confidence ?? 'low'}, so some values may be wrong.`}
                 </p>
               </div>
             </div>
@@ -357,35 +417,43 @@ export function Extraction() {
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Original Document */}
           <Card>
             <h3 className="font-headline-md text-on-surface mb-4">Original Document</h3>
-            {previewUrl ? (
-              <img
-                src={previewUrl}
-                alt="Original"
-                className="w-full rounded-xl"
-              />
+            {!file ? (
+              <a href={extractionJob.sourceFilePath} target="_blank" rel="noreferrer" className="text-primary font-medium underline">
+                Open the document you uploaded
+              </a>
+            ) : file.type === 'application/pdf' ? (
+              <iframe src={previewUrl} title="Original document" className="w-full h-[600px] rounded-xl" />
             ) : (
-              <div className="aspect-video bg-surface-container-low rounded-lg flex items-center justify-center">
-                <FileText size={48} className="text-outline" />
-              </div>
+              <img src={previewUrl} alt="The document you uploaded" className="w-full rounded-xl" />
             )}
           </Card>
 
-          {/* Extracted Data */}
           <Card>
-            <h3 className="font-headline-md text-on-surface mb-4">Extracted Information</h3>
-            <div className="space-y-4 max-h-[600px] overflow-y-auto custom-scrollbar">
-              {extractedData && renderExtractedFields()}
+            <h3 className="font-headline-md text-on-surface mb-4">
+              {failed ? 'Details' : 'Extracted Information'}
+            </h3>
+            <div className="max-h-[600px] overflow-y-auto custom-scrollbar p-1">
+              <ExtractionForm
+                id="extraction-form"
+                type={extractionJob.documentType as ExtractableType}
+                values={formValues}
+                highlight={highlight}
+                isShown={isShown}
+                onChange={setFormValues}
+                onSubmit={handleConfirm}
+              >
+                {groups.length > 0 && <TimetableChoices groups={groups} answers={answers} onChange={setAnswers} />}
+              </ExtractionForm>
             </div>
 
             <div className="flex gap-3 mt-6 pt-6 border-t border-outline-variant/20">
-              <Button variant="outline" onClick={handleReject} className="flex-1">
+              <Button variant="outline" onClick={handleReject} disabled={saving} className="flex-1">
                 <X size={18} />
                 Discard
               </Button>
-              <Button onClick={handleConfirm} className="flex-1">
+              <Button type="submit" form="extraction-form" loading={saving} className="flex-1">
                 <CheckCircle size={18} />
                 Confirm & Save
               </Button>
@@ -395,60 +463,4 @@ export function Extraction() {
       </div>
     </StudentLayout>
   );
-
-  function renderExtractedFields() {
-    if (!extractedData || !extractionJob) return null;
-
-    switch (extractionJob.documentType) {
-      case 'timetable':
-        return extractedData.entries?.map((entry: any, index: number) => (
-          <div key={index} className="p-3 bg-surface-container-low rounded-lg">
-            <div className="grid grid-cols-2 gap-2 text-body-sm">
-              <div>
-                <span className="text-on-surface-variant">Day:</span>
-                <span className="ml-2 font-medium">{entry.day_of_week}</span>
-              </div>
-              <div>
-                <span className="text-on-surface-variant">Time:</span>
-                <span className="ml-2 font-medium">
-                  {entry.start_time} - {entry.end_time}
-                </span>
-              </div>
-              <div className="col-span-2">
-                <span className="text-on-surface-variant">Subject:</span>
-                <span className="ml-2 font-medium">{entry.subject_name}</span>
-              </div>
-              {entry.location && (
-                <div className="col-span-2">
-                  <span className="text-on-surface-variant">Location:</span>
-                  <span className="ml-2 font-medium">{entry.location}</span>
-                </div>
-              )}
-            </div>
-          </div>
-        ));
-
-      case 'result':
-        return (
-          <>
-            <div className="p-3 bg-primary-container/10 rounded-lg">
-              <span className="font-label-md font-bold">{extractedData.exam_label}</span>
-            </div>
-            {extractedData.subjects?.map((subject: any, index: number) => (
-              <div key={index} className="p-3 bg-surface-container-low rounded-lg">
-                <div className="flex justify-between items-center">
-                  <span className="font-label-md">{subject.subject_name}</span>
-                  <span className="font-headline-md font-bold text-primary">
-                    {subject.marks_obtained}/{subject.max_marks}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </>
-        );
-
-      default:
-        return <pre className="text-xs">{JSON.stringify(extractedData, null, 2)}</pre>;
-    }
-  }
 }

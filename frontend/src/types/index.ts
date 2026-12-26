@@ -37,6 +37,9 @@ export interface ExtractionJob {
   confidence?: ConfidenceLevel;
   rawExtraction?: any;
   error?: string;
+  /** Set on upload when the type couldn't be detected; no job is created. */
+  needsManualClassification?: boolean;
+  detectedType?: DocumentType | null;
   createdAt: string;
   confirmedAt?: string;
 }
@@ -47,7 +50,11 @@ export interface TimetableEntry {
   start_time: string;
   end_time: string;
   subject_name: string;
+  teacher?: string;
   location?: string;
+  /** Set on slots where students attend different classes: the decision, and this entry's option. */
+  group?: string;
+  choice?: string;
 }
 
 export interface TimetableExtraction {
@@ -94,15 +101,25 @@ export interface DeadlineExtraction {
 // Confirmed/Persisted Records
 export interface TimetableRecord {
   id: string;
-  userId: string;
   dayOfWeek: string;
   startTime: string;
   endTime: string;
   subjectName: string;
-  location?: string;
+  teacher: string | null;
+  location: string | null;
   semesterStartDate: string;
   semesterEndDate: string;
-  calendarEventId?: string;
+  calendarEventId: string | null;
+  createdAt: string;
+}
+
+export interface ExamRecord {
+  id: string;
+  subjectName: string;
+  examDate: string;
+  startTime: string | null;
+  location: string | null;
+  calendarEventId: string | null;
   createdAt: string;
 }
 
@@ -119,15 +136,22 @@ export interface ResultRecord {
 
 export interface DeadlineRecord {
   id: string;
-  userId: string;
-  type: 'exam' | 'assignment';
   title: string;
-  subjectName?: string;
   dueDate: string;
-  description?: string;
-  calendarEventId?: string;
+  subjectName: string | null;
+  type: 'assignment' | 'project' | 'exam' | 'other' | null;
+  description: string | null;
+  calendarEventId: string | null;
   createdAt: string;
 }
+
+export interface ScheduleRecords {
+  timetable: TimetableRecord;
+  exams: ExamRecord;
+  deadlines: DeadlineRecord;
+}
+
+export type ScheduleKind = keyof ScheduleRecords;
 
 // ==================== Calendar Types ====================
 
