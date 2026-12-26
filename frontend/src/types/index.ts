@@ -264,21 +264,38 @@ export interface QuizQuestion {
   id: string;
   questionText: string;
   options: string[];
-  correctAnswer?: number; // Hidden until submission
-  explanation?: string; // Shown after submission
 }
 
-export interface Quiz {
+export interface QuizResult {
+  questionId: string;
+  questionText: string;
+  options: string[];
+  /** null when left unanswered */
+  selectedAnswer: number | null;
+  correctAnswer: number;
+  isCorrect: boolean;
+  explanation: string;
+}
+
+export interface QuizSummary {
   id: string;
-  userId: string;
   title: string;
+  subject: string;
   difficulty: QuizDifficulty;
-  questions: QuizQuestion[];
+  questionCount: number;
   status: QuizStatus;
-  score?: number;
-  percentage?: number;
+  score: number | null;
+  percentage: number | null;
   createdAt: string;
-  submittedAt?: string;
+  submittedAt: string | null;
+}
+
+export interface Quiz extends QuizSummary {
+  questions: QuizQuestion[];
+  /** Present once submitted. */
+  results?: QuizResult[];
+  /** Names of all weak subjects; present on the submit response. */
+  weakTopics?: string[];
 }
 
 export interface QuizAnswer {
@@ -286,23 +303,11 @@ export interface QuizAnswer {
   selectedAnswer: number;
 }
 
-export interface QuizResult {
-  questionId: string;
-  questionText: string;
-  selectedAnswer: number;
-  correctAnswer: number;
-  isCorrect: boolean;
-  explanation: string;
-}
-
-export interface QuizSubmission {
-  quizId: string;
-  score: number;
-  totalQuestions: number;
-  percentage: number;
-  results: QuizResult[];
-  weakTopics: string[];
-  submittedAt: string;
+/** What to generate from: a document, a topic, or a topic within a document. */
+export interface StudySource {
+  documentId?: string;
+  topic?: string;
+  subject?: string;
 }
 
 // ==================== Flashcard Types ====================
