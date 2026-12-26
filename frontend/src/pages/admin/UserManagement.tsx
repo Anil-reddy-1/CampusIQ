@@ -8,12 +8,14 @@ import { Modal } from '../../components/ui/Modal';
 import { Spinner } from '../../components/ui/Spinner';
 import { DashboardLayout } from '../../components/DashboardLayout';
 import { adminService } from '../../services/api/admin';
+import { LoadError } from './LoadError';
 import { toast } from 'react-toastify';
 import type { User } from '../../types';
 
 export function UserManagement() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -27,47 +29,10 @@ export function UserManagement() {
       setLoading(true);
       const data = await adminService.getAllUsers();
       setUsers(data);
+      setFailed(false);
     } catch (error) {
       console.error('Failed to load users:', error);
-      // Mock data fallback
-      setUsers([
-        {
-          id: '1',
-          email: 'john.doe@university.edu',
-          name: 'John Doe',
-          role: 'student',
-          createdAt: '2024-01-15T10:30:00Z',
-          lastLogin: '2024-03-10T14:22:00Z',
-          isActive: true
-        },
-        {
-          id: '2',
-          email: 'jane.smith@university.edu',
-          name: 'Jane Smith',
-          role: 'student',
-          createdAt: '2024-01-20T09:15:00Z',
-          lastLogin: '2024-03-11T08:45:00Z',
-          isActive: true
-        },
-        {
-          id: '3',
-          email: 'admin@campusiq.com',
-          name: 'System Admin',
-          role: 'admin',
-          createdAt: '2023-12-01T00:00:00Z',
-          lastLogin: '2024-03-11T16:30:00Z',
-          isActive: true
-        },
-        {
-          id: '4',
-          email: 'inactive.user@university.edu',
-          name: 'Inactive User',
-          role: 'student',
-          createdAt: '2023-11-10T12:00:00Z',
-          lastLogin: '2024-01-05T10:00:00Z',
-          isActive: false
-        }
-      ]);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -111,6 +76,14 @@ export function UserManagement() {
       day: 'numeric'
     });
   };
+
+  if (failed && !loading) {
+    return (
+      <DashboardLayout activeNav="users">
+        <LoadError what="Users" onRetry={loadUsers} />
+      </DashboardLayout>
+    );
+  }
 
   if (loading) {
     return (
