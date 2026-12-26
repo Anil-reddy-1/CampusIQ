@@ -2,12 +2,13 @@ import axios, { type AxiosInstance, AxiosError, type InternalAxiosRequestConfig 
 import { auth } from '../../firebase';
 import type { ApiResponse, ApiError } from '../../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1';
+const API_BASE_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000/api';
 
 // Create axios instance with default config
 const apiClient: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 30000,
+  // Uploads and AI answers can take a while.
+  timeout: 120000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -112,6 +113,9 @@ export const uploadFile = async (
     throw error;
   }
 };
+
+/** Generating a quiz or deck can take longer than an ordinary request. */
+export const GENERATION_TIMEOUT_MS = 200000;
 
 // Export the configured client
 export default apiClient;
