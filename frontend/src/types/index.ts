@@ -233,26 +233,33 @@ export interface ChatResponse {
 export interface StudySession {
   id: string;
   date: string;
-  subject: string;
-  topic: string;
-  duration: number;
   startTime: string;
+  endTime: string;
+  duration: number;
+  subject: string;
+  topic: string | null;
+  priority: 'low' | 'medium' | 'high';
+  isWeak: boolean;
   completed: boolean;
-  actualDuration?: number;
-  notes?: string;
 }
 
 export interface StudyPlan {
   id: string;
-  userId: string;
-  title: string;
   startDate: string;
   endDate: string;
-  sessions: StudySession[];
-  totalSessions?: number;
-  completedSessions?: number;
-  progressPercentage?: number;
   createdAt: string;
+  totalSessions: number;
+  completedSessions: number;
+  sessions: StudySession[];
+  /** Subjects due within the plan that got no session; only on the generate response. */
+  unscheduled?: string[];
+}
+
+export interface StudyPlanOptions {
+  endDate?: string;
+  hoursPerDay: number;
+  dayStart: string;
+  dayEnd: string;
 }
 
 // ==================== Quiz Types ====================
