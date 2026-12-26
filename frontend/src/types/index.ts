@@ -312,26 +312,30 @@ export interface StudySource {
 
 // ==================== Flashcard Types ====================
 
-export type FlashcardRating = 'again' | 'hard' | 'good' | 'easy';
+export type FlashcardOutcome = 'easy' | 'medium' | 'hard';
 
 export interface Flashcard {
   id: string;
   front: string;
   back: string;
-  masteryLevel: number;
+  due: boolean;
+  outcome: FlashcardOutcome | null;
   nextReviewDate: string;
 }
 
 export interface FlashcardDeck {
   id: string;
-  userId: string;
   title: string;
-  cards: Flashcard[];
-  cardCount?: number;
-  cardsToReview?: number;
-  masteredCards?: number;
+  subject: string;
+  cardCount: number;
+  cardsToReview: number;
+  masteredCards: number;
   createdAt: string;
-  lastReviewedAt?: string;
+  lastReviewedAt: string | null;
+}
+
+export interface FlashcardDeckDetail extends FlashcardDeck {
+  cards: Flashcard[];
 }
 
 // ==================== Analytics Types ====================
