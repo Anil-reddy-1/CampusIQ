@@ -3,5 +3,6 @@ export { authApi } from './auth.api';
 export { extractionApi } from './extraction.api';
 export { documentsApi } from './documents.api';
 export { chatApi } from './chat.api';
+export { scheduleApi } from './schedule.api';
 export { analyticsApi } from './analytics.api';
 export { default as apiClient } from './client';
