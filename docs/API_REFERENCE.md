@@ -169,6 +169,9 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
 ```
 
 **Status: needs_review**
+
+In a timetable, `group` and `choice` appear only on slots where students attend different classes (electives, lab batches): there is one entry per option. Confirm only the student's own classes; both fields are dropped on confirm.
+
 ```json
 {
   "success": true,
@@ -185,7 +188,10 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
           "start_time": "09:00",
           "end_time": "10:00",
           "subject_name": "Data Structures",
-          "location": "Room 204"
+          "teacher": "Dr. A. Rao",
+          "location": "Room 204",
+          "group": "PE-II",
+          "choice": "DS"
         }
       ],
       "confidence": "high"
@@ -234,6 +240,7 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
       "start_time": "09:00",
       "end_time": "10:00",
       "subject_name": "Data Structures",
+      "teacher": "Dr. A. Rao",
       "location": "Room 204"
     }
   ],
@@ -329,82 +336,76 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
 
 ## Google Calendar
 
-### Connect Google Calendar
+One-way sync of confirmed classes, exams and deadlines to a calendar named "CampusIQ Academic" in the student's Google account. All endpoints require authentication. The server needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ENCRYPTION_KEY`; without them, connecting and resyncing return `503 CALENDAR_NOT_CONFIGURED`.
 
-**Endpoint:** `GET /calendar/connect`
+### Connection Status
 
-**Purpose:** Start OAuth flow for Google Calendar connection
-
-**Authentication:** Required
-
-**Response:** `302 Redirect` to Google OAuth consent screen
-
-**Query Parameters:**
-- `redirect_uri`: Frontend callback URL (optional)
-
----
-
-### OAuth Callback
-
-**Endpoint:** `GET /calendar/callback`
-
-**Purpose:** Handle OAuth callback, exchange code for tokens, create CampusIQ calendar
-
-**Authentication:** Required
-
-**Query Parameters:**
-- `code`: Authorization code from Google
-- `state`: CSRF token
-
-**Response:** `302 Redirect` to frontend settings page with success/error
-
----
-
-### Disconnect Google Calendar
-
-**Endpoint:** `DELETE /calendar/disconnect`
-
-**Purpose:** Revoke Google Calendar connection (does not delete existing events)
-
-**Authentication:** Required
-
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "message": "Calendar disconnected successfully"
-}
-```
-
-**Errors:**
-- `404` - No calendar connection found
-- `401` - Unauthorized
-
----
-
-### Resync Calendar
-
-**Endpoint:** `POST /calendar/resync`
-
-**Purpose:** Manually trigger full resync of all confirmed timetable entries and deadlines to Calendar
-
-**Authentication:** Required
+**Endpoint:** `GET /calendar/status`
 
 **Response:** `200 OK`
 ```json
 {
   "success": true,
   "data": {
-    "eventsCreated": 15,
-    "eventsUpdated": 3,
-    "eventsFailed": 0
+    "configured": true,
+    "status": "active",
+    "calendarName": "CampusIQ Academic",
+    "timezone": "Asia/Kolkata",
+    "connectedAt": "timestamp",
+    "lastSyncedAt": "timestamp",
+    "lastError": null,
+    "syncing": false,
+    "pending": 0
   }
 }
 ```
 
+`status` is `disconnected`, `active` or `expired` (Google no longer accepts our access; the student must reconnect). Only `configured` and `status` are present when disconnected. `pending` counts changes not yet in Google.
+
+### Connect
+
+**Endpoint:** `GET /calendar/connect?timezone=Asia/Kolkata`
+
+Returns `{ "url": "https://accounts.google.com/..." }`; send the browser there. The link works once, within 10 minutes, for this student. Class and exam times are placed in `timezone` (default `UTC`).
+
+Google returns the student to the frontend page `/settings/calendar` with `code` and `state` (or `error`).
+
+### Finish Connecting
+
+**Endpoint:** `POST /calendar/callback`
+
+**Request Body:** `{ "code": "...", "state": "..." }`
+
+Exchanges the code, creates (or finds again) the calendar, starts a sync and returns the connection status.
+
 **Errors:**
-- `404` - No calendar connection found
-- `401` - Unauthorized
+- `400 CALENDAR_LINK_EXPIRED` - Unknown, used or expired state or code
+- `400 CALENDAR_PERMISSION_MISSING` - The student did not allow calendar access
+- `502 CALENDAR_CONNECT_FAILED` - Google could not be reached or refused
+
+### Disconnect
+
+**Endpoint:** `DELETE /calendar/disconnect`
+
+Deletes the stored tokens and revokes access at Google. Existing events are kept. Returns `{ "revoked": true }`, or `false` when Google could not be told. `404` when not connected.
+
+### Resync
+
+**Endpoint:** `POST /calendar/resync`
+
+Sends every entry again, replacing changes made in Google, and waits for the result.
+
+**Response:** `200 OK`
+```json
+{
+  "success": true,
+  "data": { "eventsCreated": 15, "eventsUpdated": 3, "eventsDeleted": 0, "eventsFailed": 0 }
+}
+```
+
+**Errors:**
+- `404` - Not connected
+- `409 CALENDAR_RECONNECT_REQUIRED` - Access has expired
 
 ---
 
@@ -418,10 +419,6 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
 
 **Authentication:** Required
 
-**Query Parameters:**
-- `semester_start_date` (optional): Filter by semester
-- `day_of_week` (optional): Filter by specific day
-
 **Response:** `200 OK`
 ```json
 {
@@ -434,6 +431,7 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
       "startTime": "09:00",
       "endTime": "10:00",
       "subjectName": "Data Structures",
+      "teacher": "Dr. A. Rao",
       "location": "Room 204",
       "semesterStartDate": "2024-09-01",
       "semesterEndDate": "2024-12-31",
@@ -446,11 +444,36 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
 
 ---
 
+### Add a Class
+
+**Endpoint:** `POST /timetable`
+
+**Purpose:** Add a class by hand (triggers Calendar sync)
+
+**Request Body:**
+```json
+{
+  "subjectName": "Data Structures",
+  "dayOfWeek": "Monday",
+  "startTime": "09:00",
+  "endTime": "10:00",
+  "teacher": "Dr. A. Rao",
+  "location": "Room 204",
+  "semesterStartDate": "2024-09-01",
+  "semesterEndDate": "2024-12-31"
+}
+```
+Required: everything except `teacher` and `location`, which may be null.
+
+**Response:** `201 Created` with the full entry and `calendarSyncTriggered`
+
+---
+
 ### Update Timetable Entry
 
 **Endpoint:** `PATCH /timetable/:id`
 
-**Purpose:** Update a timetable entry (triggers Calendar sync update)
+**Purpose:** Update a timetable entry (triggers Calendar sync update). Send only the fields to change; the full entry is returned.
 
 **Authentication:** Required
 
@@ -491,13 +514,29 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
 ```json
 {
   "success": true,
-  "message": "Timetable entry deleted"
+  "message": "Entry deleted",
+  "data": { "calendarSyncTriggered": true }
 }
 ```
 
 **Errors:**
 - `404` - Entry not found
 - `401` - Unauthorized
+
+---
+
+### Update or Delete a Whole Timetable
+
+**Endpoints:** `PATCH /timetable/terms/:start/:end`, `DELETE /timetable/terms/:start/:end`
+
+**Purpose:** Change the semester dates of, or delete, every class whose semester runs exactly from `start` to `end` (YYYY-MM-DD)
+
+**Request Body (PATCH):** `{ "semesterStartDate": "2024-09-01", "semesterEndDate": "2024-12-20" }`
+
+**Response:** `200 OK` with `{ "count": 7, "calendarSyncTriggered": true }`
+
+**Errors:**
+- `404` - No classes with those dates
 
 ---
 
@@ -590,11 +629,6 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
 
 **Authentication:** Required
 
-**Query Parameters:**
-- `type` (optional): Filter by type (exam, assignment)
-- `from_date` (optional): Filter from date
-- `to_date` (optional): Filter to date
-
 **Response:** `200 OK`
 ```json
 {
@@ -617,11 +651,33 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
 
 ---
 
+### Add a Deadline
+
+**Endpoint:** `POST /deadlines`
+
+**Purpose:** Add a deadline by hand (triggers Calendar sync)
+
+**Request Body:**
+```json
+{
+  "title": "DBMS Assignment 2",
+  "dueDate": "2024-09-20T23:59:00Z",
+  "subjectName": "Database Systems",
+  "type": "assignment",
+  "description": "SQL queries"
+}
+```
+Required: `title` and `dueDate`. The rest may be null.
+
+**Response:** `201 Created` with the full entry and `calendarSyncTriggered`
+
+---
+
 ### Update Deadline
 
 **Endpoint:** `PATCH /deadlines/:id`
 
-**Purpose:** Update a deadline (triggers Calendar sync update)
+**Purpose:** Update a deadline (triggers Calendar sync update). Send only the fields to change; the full entry is returned.
 
 **Authentication:** Required
 
@@ -658,9 +714,16 @@ documentType?: "timetable" | "result" | "exam_schedule" | "deadline" (optional, 
 ```json
 {
   "success": true,
-  "message": "Deadline deleted"
+  "message": "Entry deleted",
+  "data": { "calendarSyncTriggered": true }
 }
 ```
+
+---
+
+## Exams Management
+
+`GET /exams`, `POST /exams`, `PATCH /exams/:id` and `DELETE /exams/:id` work like the deadline endpoints above, with the fields `subjectName`, `examDate` (YYYY-MM-DD), `startTime` (HH:MM or null) and `location`.
 
 ---
 
@@ -898,130 +961,100 @@ title?: string (optional, derived from filename if omitted)
 
 ## Study Planner
 
+Each student has one plan. Dates are `YYYY-MM-DD` and times `HH:MM`, in the student's time zone.
+
 ### Generate Study Plan
 
 **Endpoint:** `POST /plans/generate`
 
-**Purpose:** Generate AI study plan grounded in extracted exam dates and timetable
+**Purpose:** Plan study sessions around classes, using exams, deadlines and weak topics. Replaces the current plan; completed sessions still count as study time.
 
 **Authentication:** Required
 
-**Request Body:**
+**Request Body:** (all optional)
 ```json
 {
-  "subjects": ["Database Systems", "Operating Systems"],
-  "targetExamDate": "2024-11-15",
-  "hoursPerDay": 3,
-  "priorityTopics": ["SQL", "Process Scheduling"],
-  "weakTopics": ["Normalization", "Deadlock"]
+  "endDate": "2024-11-15", // within 90 days; defaults to the last exam or deadline in the next 60
+  "hoursPerDay": 3, // 1-8
+  "dayStart": "08:00",
+  "dayEnd": "21:00",
+  "timezone": "Asia/Kolkata" // defaults to UTC
 }
 ```
 
-**Response:** `200 OK`
+**Response:** `201 Created`
 ```json
 {
   "success": true,
   "data": {
     "id": "uuid",
-    "title": "Midterm Preparation Plan",
     "startDate": "2024-10-15",
     "endDate": "2024-11-15",
+    "createdAt": "timestamp",
+    "totalSessions": 25,
+    "completedSessions": 0,
     "sessions": [
       {
         "id": "uuid",
         "date": "2024-10-15",
-        "subject": "Database Systems",
-        "topic": "SQL Queries",
-        "duration": 60,
         "startTime": "14:00",
+        "endTime": "15:00",
+        "duration": 60,
+        "subject": "Database Systems",
+        "topic": "Revise for the exam on 15 Nov",
+        "priority": "low" | "medium" | "high",
+        "isWeak": false,
         "completed": false
       }
     ],
-    "createdAt": "timestamp"
+    "unscheduled": [] // subjects due in this period that did not fit
   }
 }
 ```
 
 **Errors:**
-- `400` - Invalid input (target date in past, etc.)
+- `400` - Invalid input
 - `401` - Unauthorized
+- `422` - No exams, deadlines, weak topics or timetable (`NOTHING_TO_PLAN`), or no free time (`NO_FREE_TIME`)
 
 ---
 
-### List Study Plans
+### Get Study Plan
 
-**Endpoint:** `GET /plans`
-
-**Purpose:** Retrieve user's study plans
+**Endpoint:** `GET /plans/current`
 
 **Authentication:** Required
 
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": "uuid",
-      "title": "Midterm Preparation Plan",
-      "startDate": "2024-10-15",
-      "endDate": "2024-11-15",
-      "totalSessions": 25,
-      "completedSessions": 10,
-      "progressPercentage": 40,
-      "createdAt": "timestamp"
-    }
-  ]
-}
-```
+**Response:** `200 OK` - Same structure without `unscheduled`; `data` is `null` when there is no plan
 
 ---
 
 ### Update Study Session
 
-**Endpoint:** `PATCH /plans/:id/sessions/:sessionId`
+**Endpoint:** `PATCH /plans/sessions/:sessionId`
 
-**Purpose:** Mark study session as complete or update session details
+**Purpose:** Mark a session as completed or not
 
 **Authentication:** Required
 
 **Request Body:**
 ```json
-{
-  "completed": true,
-  "actualDuration": 75,
-  "notes": "Completed SQL joins practice"
-}
+{ "completed": true }
 ```
 
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "data": {
-    "sessionId": "uuid",
-    "completed": true
-  }
-}
-```
+**Response:** `200 OK` - The updated session
 
 ---
 
 ### Delete Study Plan
 
-**Endpoint:** `DELETE /plans/:id`
+**Endpoint:** `DELETE /plans/current`
 
-**Purpose:** Delete study plan and associated sessions
+**Purpose:** Delete the plan. Completed sessions still count as study time.
 
 **Authentication:** Required
 
 **Response:** `200 OK`
-```json
-{
-  "success": true,
-  "message": "Study plan deleted"
-}
-```
 
 ---
 
@@ -1040,19 +1073,26 @@ title?: string (optional, derived from filename if omitted)
 {
   "documentId": "uuid", // optional if topic provided
   "topic": "Process Scheduling", // optional if documentId provided
+  "subject": "Operating Systems", // optional; detected when omitted
   "difficulty": "easy" | "medium" | "hard",
-  "questionCount": 10
+  "questionCount": 10 // 5-10
 }
 ```
 
-**Response:** `200 OK`
+**Response:** `201 Created`
 ```json
 {
   "success": true,
   "data": {
     "id": "uuid",
     "title": "Process Scheduling Quiz",
+    "subject": "Operating Systems",
     "difficulty": "medium",
+    "questionCount": 10,
+    "status": "pending",
+    "score": null,
+    "percentage": null,
+    "submittedAt": null,
     "questions": [
       {
         "id": "uuid",
@@ -1062,8 +1102,7 @@ title?: string (optional, derived from filename if omitted)
           "To manage memory allocation",
           "To handle I/O operations",
           "To compile programs"
-        ],
-        "correctAnswer": 0 // hidden from response until submission
+        ]
       }
     ],
     "createdAt": "timestamp"
@@ -1075,6 +1114,8 @@ title?: string (optional, derived from filename if omitted)
 - `400` - Invalid input (need either documentId or topic)
 - `404` - Document not found
 - `401` - Unauthorized
+- `422` - No ready materials (`NO_MATERIALS`, `DOCUMENT_NOT_READY`) or topic not covered (`TOPIC_NOT_COVERED`)
+- `503` - Generation failed; try again
 
 ---
 
@@ -1082,7 +1123,7 @@ title?: string (optional, derived from filename if omitted)
 
 **Endpoint:** `POST /quizzes/:id/submit`
 
-**Purpose:** Submit quiz answers, receive score and explanations
+**Purpose:** Submit quiz answers, receive score and explanations. Each quiz can be submitted once; unanswered questions count as wrong.
 
 **Authentication:** Required
 
@@ -1117,11 +1158,16 @@ title?: string (optional, derived from filename if omitted)
         "explanation": "Process schedulers allocate CPU time to processes based on scheduling algorithms."
       }
     ],
-    "weakTopics": ["Deadlock Prevention"],
+    "weakTopics": ["Operating Systems"], // all the student's weak subjects
     "submittedAt": "timestamp"
   }
 }
 ```
+
+The response also includes the quiz fields returned by Generate Quiz.
+
+**Errors:**
+- `409` - Quiz already submitted
 
 ---
 
@@ -1133,9 +1179,6 @@ title?: string (optional, derived from filename if omitted)
 
 **Authentication:** Required
 
-**Query Parameters:**
-- `status` (optional): Filter by status (pending, completed)
-
 **Response:** `200 OK`
 ```json
 {
@@ -1144,6 +1187,7 @@ title?: string (optional, derived from filename if omitted)
     {
       "id": "uuid",
       "title": "Process Scheduling Quiz",
+      "subject": "Operating Systems",
       "difficulty": "medium",
       "questionCount": 10,
       "status": "completed",
@@ -1185,23 +1229,30 @@ title?: string (optional, derived from filename if omitted)
 {
   "documentId": "uuid", // optional if topic provided
   "topic": "Database Normalization", // optional if documentId provided
-  "cardCount": 15
+  "subject": "DBMS", // optional; detected when omitted
+  "cardCount": 15 // 10-20
 }
 ```
 
-**Response:** `200 OK`
+**Response:** `201 Created`
 ```json
 {
   "success": true,
   "data": {
-    "deckId": "uuid",
+    "id": "uuid",
     "title": "Database Normalization Flashcards",
+    "subject": "DBMS",
+    "cardCount": 15,
+    "cardsToReview": 15,
+    "masteredCards": 0,
+    "lastReviewedAt": null,
     "cards": [
       {
         "id": "uuid",
         "front": "What is First Normal Form (1NF)?",
         "back": "A relation is in 1NF if all attributes contain only atomic values.",
-        "masteryLevel": 0,
+        "due": true,
+        "outcome": null, // last rating
         "nextReviewDate": "2024-09-15T10:00:00Z"
       }
     ],
@@ -1209,6 +1260,20 @@ title?: string (optional, derived from filename if omitted)
   }
 }
 ```
+
+**Errors:** Same as Generate Quiz
+
+---
+
+### Get Flashcard Deck
+
+**Endpoint:** `GET /flashcards/:deckId`
+
+**Purpose:** Retrieve one deck with its cards
+
+**Authentication:** Required
+
+**Response:** `200 OK` - Same structure as the generate response
 
 ---
 
@@ -1251,7 +1316,7 @@ title?: string (optional, derived from filename if omitted)
 **Request Body:**
 ```json
 {
-  "rating": "again" | "hard" | "good" | "easy"
+  "outcome": "hard" | "medium" | "easy" // due again in 1, 3 or 7 days
 }
 ```
 
@@ -1261,7 +1326,7 @@ title?: string (optional, derived from filename if omitted)
   "success": true,
   "data": {
     "cardId": "uuid",
-    "masteryLevel": 2,
+    "outcome": "medium",
     "nextReviewDate": "2024-09-18T10:00:00Z"
   }
 }
@@ -1289,11 +1354,38 @@ title?: string (optional, derived from filename if omitted)
 
 ## Analytics
 
+### Get Weak Topics
+
+**Endpoint:** `GET /analytics/weak-topics`
+
+**Purpose:** Retrieve weak subjects, worst first
+
+**Authentication:** Required
+
+**Response:** `200 OK`
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "subject": "Operating Systems",
+      "severity": "low" | "medium" | "high",
+      "source": "quiz" | "result" | "combined",
+      "quizAccuracy": 45,
+      "resultPercentage": null,
+      "score": 45
+    }
+  ]
+}
+```
+
+---
+
 ### Get Dashboard Analytics
 
-**Endpoint:** `GET /analytics/dashboard`
+**Endpoint:** `GET /analytics/dashboard?timezone=Asia/Kolkata`
 
-**Purpose:** Retrieve comprehensive analytics for student dashboard
+**Purpose:** Everything on the student dashboard. Cached for 5 minutes, except `recentExtractions`.
 
 **Authentication:** Required
 
@@ -1302,55 +1394,25 @@ title?: string (optional, derived from filename if omitted)
 {
   "success": true,
   "data": {
-    "studyStreak": {
-      "currentStreak": 5,
-      "longestStreak": 12,
-      "streakDays": [true, true, true, true, true, false, false]
+    "today": "2024-09-18",
+    "streak": { "current": 5, "longest": 12 },
+    "week": {
+      "minutes": 240, // from completed study sessions
+      "lastWeekMinutes": 180,
+      "days": [{ "date": "2024-09-16", "minutes": 60, "active": true }] // Monday to Sunday
     },
-    "weeklyStudyHours": {
-      "thisWeek": 15,
-      "lastWeek": 12,
-      "data": [2, 3, 2, 4, 2, 1, 1]
-    },
-    "weakTopics": [
-      {
-        "topic": "Operating Systems",
-        "confidence": 0.45,
-        "source": "quiz_results",
-        "recentScore": 40
-      },
-      {
-        "topic": "Database Normalization",
-        "confidence": 0.62,
-        "source": "extracted_results",
-        "recentScore": 35
-      }
+    "schedule": [ // next 6 classes and study sessions within 7 days
+      { "kind": "class" | "study", "date": "2024-09-18", "startTime": "10:00", "endTime": "11:00", "title": "Operating Systems", "detail": null, "location": "Room 402" }
     ],
-    "upcomingDeadlines": [
-      {
-        "id": "uuid",
-        "title": "DBMS Assignment 2",
-        "dueDate": "2024-09-20T23:59:00Z",
-        "daysRemaining": 2,
-        "hoursRemaining": 38
-      }
+    "upcoming": [ // next 5 exams and deadlines
+      { "id": "uuid", "kind": "exam" | "deadline", "title": "DBMS Assignment 2", "subject": "DBMS", "date": "2024-09-20", "time": "23:59", "daysLeft": 2 }
+    ],
+    "weakTopics": [], // as in Get Weak Topics
+    "subjectPerformance": [
+      { "subject": "DBMS", "quizAverage": 85, "examAverage": null }
     ],
     "recentExtractions": [
-      {
-        "id": "uuid",
-        "documentType": "timetable",
-        "status": "confirmed",
-        "uploadedAt": "2024-09-18T10:30:00Z"
-      }
-    ],
-    "subjectPerformance": [
-      {
-        "subject": "Database Systems",
-        "avgQuizScore": 85,
-        "extractedMarks": 42,
-        "extractedMaxMarks": 50,
-        "trend": "up"
-      }
+      { "id": "uuid", "fileName": "timetable.png", "documentType": "timetable", "status": "confirmed", "uploadedAt": "timestamp" }
     ]
   }
 }

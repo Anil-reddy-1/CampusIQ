@@ -11,6 +11,7 @@ export function AdminDashboard() {
     <DashboardLayout activeNav="dashboard">
       <div className="admin-dashboard">
         <h1 className="admin-dashboard-title">Overview</h1>
+        <p role="note">Design preview: the figures on this page are samples, not live data.</p>
 
         {/* Stats Row */}
         <div className="admin-stats-row">

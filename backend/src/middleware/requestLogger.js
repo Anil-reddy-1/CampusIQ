@@ -1,126 +1,58 @@
 /**
- * HTTP Request/Response logging middleware
- * Logs every incoming request and outgoing response with timing data.
- *
- * Log format (dev):
- *   --> GET /api/users 
+ * HTTP request/response logging, with timing.
+ *   --> GET /api/users
  *   <-- GET /api/users 200 12ms
  *
- * Sensitive headers (Authorization, Cookie) are automatically redacted.
+ * Bodies, query strings and credentials are never logged: they hold sign-in
+ * tokens, one-time OAuth codes and students' personal data.
  */
 
 const logger = require('../utils/logger');
 
-/**
- * List of headers to include in request logs.
- * Authorization and cookie values are redacted by the logger's redactSensitive format.
- */
-const LOGGED_REQ_HEADERS = [
-  'host',
-  'user-agent',
-  'content-type',
-  'content-length',
-  'accept',
-  'origin',
-  'referer',
-  'x-forwarded-for',
-  'x-request-id',
-  'authorization',
-];
+const LOGGED_REQ_HEADERS = ['host', 'user-agent', 'content-type', 'content-length', 'origin', 'x-forwarded-for', 'x-request-id'];
 
-/**
- * Pick only the headers we care about from the incoming request.
- */
-function pickHeaders(headers) {
-  const picked = {};
-  for (const key of LOGGED_REQ_HEADERS) {
-    if (headers[key]) {
-      picked[key] = headers[key];
-    }
-  }
-  return picked;
-}
+const pickHeaders = (headers) =>
+  Object.fromEntries(LOGGED_REQ_HEADERS.filter((key) => headers[key]).map((key) => [key, headers[key]]));
 
-/**
- * Determine the log level based on HTTP status code.
- *   2xx → info,  3xx → info,  4xx → warn,  5xx → error
- */
 function levelForStatus(status) {
   if (status >= 500) return 'error';
   if (status >= 400) return 'warn';
   return 'info';
 }
 
-/**
- * Express middleware — mount BEFORE routes.
- *
- * Usage:
- *   const { requestLogger } = require('./middleware/requestLogger');
- *   app.use(requestLogger);
- */
+/** Mount before the routes. */
 function requestLogger(req, res, next) {
-  const start = process.hrtime.bigint();   // nanosecond precision
-
-  // Generate a short request ID for correlating req ↔ res lines
+  const start = process.hrtime.bigint();
+  // Correlates the request and response lines.
   const reqId = Math.random().toString(36).substring(2, 8);
   req.reqId = reqId;
+  const url = (req.originalUrl || req.url).split('?')[0];
 
-  // ── Incoming request log ──────────────────────────────────────────
-  const reqMeta = {
+  logger.info(`--> ${req.method} ${url}`, {
     reqId,
     method: req.method,
-    url: req.originalUrl || req.url,
+    url,
     ip: req.ip || req.socket?.remoteAddress,
     headers: pickHeaders(req.headers),
-  };
+  });
 
-  // Log body for mutating methods (but cap size to avoid huge payloads)
-  if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.body) {
-    const bodyStr = JSON.stringify(req.body);
-    reqMeta.body = bodyStr.length > 2048
-      ? JSON.parse(bodyStr.substring(0, 2048) + '…[truncated]')
-      : req.body;
-  }
-
-  // Log query params if present
-  if (req.query && Object.keys(req.query).length > 0) {
-    reqMeta.query = req.query;
-  }
-
-  logger.info(`--> ${req.method} ${req.originalUrl || req.url}`, reqMeta);
-
-  // ── Outgoing response log (fires when response finishes) ──────────
   const originalEnd = res.end;
-
   res.end = function (chunk, encoding) {
-    // Restore original end so it only fires once
+    // Restore the original so this runs once.
     res.end = originalEnd;
     res.end(chunk, encoding);
 
-    const durationNs = process.hrtime.bigint() - start;
-    const durationMs = Number(durationNs / 1_000_000n);
-
+    const durationMs = Number((process.hrtime.bigint() - start) / 1_000_000n);
     const status = res.statusCode;
-    const logLevel = levelForStatus(status);
-
-    const resMeta = {
+    logger[levelForStatus(status)](`<-- ${req.method} ${url} ${status} ${durationMs}ms`, {
       reqId,
       method: req.method,
-      url: req.originalUrl || req.url,
+      url,
       status,
       durationMs,
       contentLength: res.getHeader('content-length') || '-',
-    };
-
-    // Attach userId if auth middleware already set it
-    if (req.user?.uid) {
-      resMeta.userId = req.user.uid;
-    }
-
-    logger[logLevel](
-      `<-- ${req.method} ${req.originalUrl || req.url} ${status} ${durationMs}ms`,
-      resMeta,
-    );
+      ...(req.user?.uid && { userId: req.user.uid }),
+    });
   };
 
   next();

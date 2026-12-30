@@ -1,24 +1,22 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
+import { Link } from 'react-router-dom';
+import { createUserWithEmailAndPassword, sendEmailVerification, updateProfile } from 'firebase/auth';
 import { auth } from '../firebase';
 import { AuthLayout } from '../components/layout';
 import { Button, Input, Card } from '../components/ui';
-import { Mail, Lock, User, AlertCircle, CheckCircle } from 'lucide-react';
+import { Mail, Lock, User, AlertCircle } from 'lucide-react';
 
 export function Signup() {
-  const navigate = useNavigate();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const validateForm = () => {
-    if (fullName.length < 2) {
+    if (fullName.trim().length < 2) {
       setError('Please enter your full name');
       return false;
     }
@@ -51,16 +49,9 @@ export function Signup() {
       // Create user in Firebase
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
 
-      // Send verification email
+      await updateProfile(userCredential.user, { displayName: fullName.trim() });
+      // The app now shows the "Verify your email" page, which can send this again.
       await sendEmailVerification(userCredential.user);
-
-      // Show success message
-      setSuccess(true);
-
-      // Redirect after 3 seconds
-      setTimeout(() => {
-        navigate('/login');
-      }, 3000);
     } catch (err: any) {
       console.error('Signup error:', err);
       setError(mapFirebaseError(err.code));
@@ -68,39 +59,6 @@ export function Signup() {
       setLoading(false);
     }
   };
-
-  if (success) {
-    return (
-      <AuthLayout>
-        <Card className="w-full max-w-md text-center shadow-xl">
-          <div className="mb-8">
-            <div className="w-16 h-16 mx-auto mb-4 bg-success-light rounded-2xl flex items-center justify-center">
-              <CheckCircle size={36} className="text-secondary" />
-            </div>
-            <h1 className="text-headline-lg text-on-surface font-bold mb-2">
-              Account Created!
-            </h1>
-            <p className="text-body-md text-on-surface-variant">
-              We've sent a verification email to <strong className="text-on-surface">{email}</strong>
-            </p>
-          </div>
-
-          <div className="p-5 bg-surface-container rounded-xl text-left mb-6 border border-outline-variant/40">
-            <p className="text-body-sm text-on-surface-variant mb-3">
-              Please check your email and click the verification link to activate your account.
-            </p>
-            <p className="text-body-sm text-on-surface-variant">
-              Redirecting you to login page...
-            </p>
-          </div>
-
-          <Button fullWidth onClick={() => navigate('/login')} size="lg">
-            Go to Login
-          </Button>
-        </Card>
-      </AuthLayout>
-    );
-  }
 
   return (
     <AuthLayout>

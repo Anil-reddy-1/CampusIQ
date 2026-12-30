@@ -54,7 +54,7 @@ export const documentsApi = {
     documentIds?: string[];
   }): Promise<{ results: SearchResult[] }> => {
     const response = await apiClient.post<ApiResponse<{ results: SearchResult[] }>>(
-      '/search/semantic',
+      '/documents/search/semantic',
       data
     );
     return response.data.data!;

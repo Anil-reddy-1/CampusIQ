@@ -1,159 +1,151 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { toast } from 'react-toastify';
+import { Plus, Trash2 } from 'lucide-react';
 import { StudentLayout } from '../../components/layout';
-import { Card, Button, Badge } from '../../components/ui';
-import { Plus, Layers, RotateCcw } from 'lucide-react';
+import { Button, Card, Spinner } from '../../components/ui';
+import { flashcardsApi } from '../../services/api';
+import { formatTimeAgo } from '../../utils/time';
+import type { FlashcardDeck, FlashcardDeckDetail } from '../../types';
+import { DeckReview } from './DeckReview';
+import { GenerateModal } from './GenerateModal';
 
 export function Flashcards() {
-  const mockDecks = [
-    {
-      id: '1',
-      title: 'Database Normalization',
-      cardCount: 15,
-      cardsToReview: 8,
-      masteredCards: 3,
-      lastReviewedAt: '2024-09-17T10:00:00Z',
-    },
-    {
-      id: '2',
-      title: 'Operating Systems Concepts',
-      cardCount: 20,
-      cardsToReview: 12,
-      masteredCards: 5,
-      lastReviewedAt: '2024-09-16T14:00:00Z',
-    },
-    {
-      id: '3',
-      title: 'Data Structures',
-      cardCount: 25,
-      cardsToReview: 25,
-      masteredCards: 0,
-      lastReviewedAt: null,
-    },
-  ];
+  const [params, setParams] = useSearchParams();
+  const topic = params.get('topic') ?? '';
+  const [decks, setDecks] = useState<FlashcardDeck[] | null>(null);
+  const [error, setError] = useState('');
+  const [active, setActive] = useState<FlashcardDeckDetail | null>(null);
+  const [generating, setGenerating] = useState(Boolean(topic));
+  const [cardCount, setCardCount] = useState(15);
+
+  const load = () =>
+    flashcardsApi.list().then(
+      (list) => {
+        setDecks(list);
+        setError('');
+      },
+      (e) => setError(e.message)
+    );
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const closeModal = () => {
+    setGenerating(false);
+    setParams({}, { replace: true });
+  };
+
+  const open = async (id: string) => {
+    try {
+      setActive(await flashcardsApi.get(id));
+    } catch (e) {
+      toast.error((e as { message?: string }).message || 'Failed to open deck');
+    }
+  };
+
+  const remove = async (deck: FlashcardDeck) => {
+    if (!window.confirm(`Delete "${deck.title}" and its ${deck.cardCount} cards?`)) return;
+    try {
+      await flashcardsApi.delete(deck.id);
+      load();
+    } catch (e) {
+      toast.error((e as { message?: string }).message || 'Failed to delete deck');
+    }
+  };
+
+  if (active) {
+    return (
+      <StudentLayout>
+        <DeckReview
+          key={active.id}
+          deck={active}
+          onBack={() => {
+            setActive(null);
+            load();
+          }}
+        />
+      </StudentLayout>
+    );
+  }
 
   return (
     <StudentLayout>
       <div className="space-y-6">
-        {/* Header */}
-        <div className="flex justify-between items-start">
+        <div className="flex flex-wrap justify-between items-start gap-4">
           <div>
             <h1 className="font-headline-lg text-on-surface">Flashcards</h1>
             <p className="text-body-md text-on-surface-variant">
-              Spaced repetition flashcards generated from your materials
+              Made from your materials. Rate each card and it returns in 1, 3 or 7 days.
             </p>
           </div>
-          <Button>
+          <Button onClick={() => setGenerating(true)}>
             <Plus size={18} />
-            Generate Deck
+            New deck
           </Button>
         </div>
 
-        {/* Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card>
-            <p className="text-label-sm text-outline uppercase tracking-wider mb-1">Total Decks</p>
-            <p className="text-headline-lg font-bold text-on-surface">3</p>
-          </Card>
-          <Card>
-            <p className="text-label-sm text-outline uppercase tracking-wider mb-1">Total Cards</p>
-            <p className="text-headline-lg font-bold text-primary">60</p>
-          </Card>
-          <Card>
-            <p className="text-label-sm text-outline uppercase tracking-wider mb-1">To Review</p>
-            <p className="text-headline-lg font-bold text-tertiary">45</p>
-          </Card>
-          <Card>
-            <p className="text-label-sm text-outline uppercase tracking-wider mb-1">Mastered</p>
-            <p className="text-headline-lg font-bold text-secondary">8</p>
-          </Card>
-        </div>
-
-        {/* Decks List */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {mockDecks.map((deck) => (
-            <Card key={deck.id} className="hover:shadow-md transition-shadow">
-              <div className="flex items-start gap-3 mb-4">
-                <div className="w-12 h-12 bg-primary-container/20 rounded-lg flex items-center justify-center flex-shrink-0">
-                  <Layers className="text-primary" size={24} />
-                </div>
-                <div className="flex-1">
-                  <h3 className="font-headline-md text-on-surface mb-1">{deck.title}</h3>
-                  <p className="text-body-sm text-on-surface-variant">
-                    {deck.cardCount} cards total
-                  </p>
-                </div>
-              </div>
-
-              {/* Progress */}
-              <div className="space-y-3 mb-4">
-                <div className="flex justify-between text-body-sm">
-                  <span className="text-on-surface-variant">To Review</span>
-                  <Badge variant="warning">{deck.cardsToReview} cards</Badge>
-                </div>
-                <div className="flex justify-between text-body-sm">
-                  <span className="text-on-surface-variant">Mastered</span>
-                  <Badge variant="success">{deck.masteredCards} cards</Badge>
-                </div>
-              </div>
-
-              {/* Last Reviewed */}
-              {deck.lastReviewedAt && (
-                <p className="text-body-sm text-on-surface-variant mb-4">
-                  Last reviewed {formatTimeAgo(deck.lastReviewedAt)}
-                </p>
-              )}
-
-              {/* Actions */}
-              <div className="flex gap-2">
-                {deck.cardsToReview > 0 ? (
-                  <Button className="flex-1">
-                    <RotateCcw size={18} />
-                    Review ({deck.cardsToReview})
-                  </Button>
-                ) : (
-                  <Button variant="outline" className="flex-1" disabled>
-                    All Reviewed ✓
-                  </Button>
-                )}
-              </div>
-            </Card>
-          ))}
-        </div>
-
-        {/* How it Works */}
-        <Card variant="outlined" className="bg-surface-container-low">
-          <h3 className="font-headline-md text-on-surface mb-3">How Spaced Repetition Works</h3>
-          <div className="space-y-2 text-body-sm text-on-surface-variant">
-            <p>• <strong>Again:</strong> Card appears again today (forgot)</p>
-            <p>• <strong>Hard:</strong> Card appears tomorrow (difficult)</p>
-            <p>• <strong>Good:</strong> Card appears in 3 days (remembered)</p>
-            <p>• <strong>Easy:</strong> Card appears in 7 days (mastered)</p>
-          </div>
-        </Card>
-
-        {/* Generate Deck CTA */}
-        <Card variant="outlined" className="bg-gradient-to-br from-primary-container/10 to-secondary-container/10 border-primary-container/30">
-          <div className="text-center py-6">
-            <h3 className="font-headline-md text-on-surface mb-2">Create a New Deck</h3>
-            <p className="text-body-md text-on-surface-variant mb-4">
-              Generate flashcards from your documents or choose a specific topic
-            </p>
-            <Button>
-              <Plus size={18} />
-              Generate Flashcards
+        {error ? (
+          <Card className="text-center">
+            <p className="text-on-surface-variant mb-4">{error}</p>
+            <Button variant="outline" onClick={load}>
+              Try again
             </Button>
+          </Card>
+        ) : !decks ? (
+          <div className="flex justify-center py-12">
+            <Spinner size="lg" />
           </div>
-        </Card>
+        ) : decks.length === 0 ? (
+          <Card className="text-center py-12">
+            <h2 className="font-headline-md text-on-surface mb-2">No decks yet</h2>
+            <p className="text-on-surface-variant">Pick a document or topic and we'll write the cards.</p>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {decks.map((deck) => (
+              <Card key={deck.id} className="flex flex-col">
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="font-headline-md text-on-surface">{deck.title}</h2>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${deck.title}`}
+                    onClick={() => remove(deck)}
+                    className="p-2 rounded-lg text-on-surface-variant hover:text-error focus-ring"
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                </div>
+                <p className="text-sm text-on-surface-variant mt-1">
+                  {deck.subject} · {deck.cardCount} cards · {deck.masteredCards} rated easy
+                </p>
+                <p className="text-sm text-on-surface-variant mt-1 mb-4">
+                  {deck.lastReviewedAt ? `Last reviewed ${formatTimeAgo(deck.lastReviewedAt)}` : 'Not reviewed yet'}
+                </p>
+                <Button className="mt-auto" disabled={deck.cardsToReview === 0} onClick={() => open(deck.id)}>
+                  {deck.cardsToReview > 0 ? `Review ${deck.cardsToReview} due` : 'Nothing due'}
+                </Button>
+              </Card>
+            ))}
+          </div>
+        )}
       </div>
+
+      {generating && (
+        <GenerateModal
+          title="New flashcard deck"
+          submitLabel="Generate deck"
+          initialTopic={topic}
+          count={{ label: 'Cards', options: [10, 15, 20], value: cardCount, onChange: setCardCount }}
+          onClose={closeModal}
+          onGenerate={async (source) => {
+            const deck = await flashcardsApi.generate({ ...source, cardCount });
+            closeModal();
+            setActive(deck);
+          }}
+        />
+      )}
     </StudentLayout>
   );
-}
-
-function formatTimeAgo(dateString: string) {
-  const date = new Date(dateString);
-  const now = new Date();
-  const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-  return `${Math.floor(seconds / 86400)}d ago`;
 }

@@ -13,15 +13,22 @@
     "init:db": "node scripts/init-db.js",
     "docker:build": "docker build -t campusiq-backend .",
     "docker:run": "docker run -p 5000:5000 --env-file .env campusiq-backend",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "firebase-admin": "^13.10.0",
     "joi": "^18.2.3",
+    "mammoth": "^1.13.0",
+    "multer": "^2.4.0",
+    "officeparser": "^8.1.0",
+    "pdf-parse": "^2.4.5",
     "pg": "^8.22.0",
+    "pgvector": "^0.3.0",
     "redis": "^6.1.0",
     "winston": "^3.19.0"
   },

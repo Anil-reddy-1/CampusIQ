@@ -17,12 +17,14 @@ import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
 import { DashboardLayout } from '../../components/DashboardLayout';
 import { adminService } from '../../services/api/admin';
+import { LoadError } from './LoadError';
 import type { SystemHealth as SystemHealthType } from '../../types';
 
 export function SystemHealth() {
   const [health, setHealth] = useState<SystemHealthType | null>(null);
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -37,63 +39,10 @@ export function SystemHealth() {
       const data = await adminService.getSystemHealth();
       setHealth(data.health);
       setLogs(data.logs);
+      setFailed(false);
     } catch (error) {
       console.error('Failed to load health:', error);
-      // Mock data fallback
-      setHealth({
-        status: 'healthy',
-        uptime: 2592000, // 30 days in seconds
-        services: {
-          api: { status: 'healthy', responseTime: 45 },
-          database: { status: 'healthy', responseTime: 12 },
-          redis: { status: 'healthy', responseTime: 3 },
-          storage: { status: 'healthy', responseTime: 18 },
-          extraction: { status: 'healthy', responseTime: 156 }
-        },
-        resources: {
-          cpu: { usage: 62, cores: 8 },
-          memory: { used: 6.2, total: 8, percentage: 78 },
-          disk: { used: 45.2, total: 100, percentage: 45 },
-          network: { inbound: 125.4, outbound: 89.2 }
-        }
-      });
-      setLogs([
-        {
-          id: '1',
-          level: 'info',
-          message: 'System health check completed successfully',
-          timestamp: new Date(Date.now() - 60000).toISOString(),
-          service: 'health-monitor'
-        },
-        {
-          id: '2',
-          level: 'warn',
-          message: 'High memory usage detected (78%)',
-          timestamp: new Date(Date.now() - 300000).toISOString(),
-          service: 'resource-monitor'
-        },
-        {
-          id: '3',
-          level: 'info',
-          message: 'Database backup completed',
-          timestamp: new Date(Date.now() - 600000).toISOString(),
-          service: 'backup'
-        },
-        {
-          id: '4',
-          level: 'error',
-          message: 'Failed to connect to external API (timeout after 30s)',
-          timestamp: new Date(Date.now() - 900000).toISOString(),
-          service: 'api-gateway'
-        },
-        {
-          id: '5',
-          level: 'info',
-          message: 'Cache cleared successfully',
-          timestamp: new Date(Date.now() - 1200000).toISOString(),
-          service: 'redis'
-        }
-      ]);
+      setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -155,6 +104,14 @@ export function SystemHealth() {
       second: '2-digit'
     });
   };
+
+  if (failed && !loading) {
+    return (
+      <DashboardLayout activeNav="system-health">
+        <LoadError what="System health" onRetry={loadHealth} />
+      </DashboardLayout>
+    );
+  }
 
   if (loading) {
     return (

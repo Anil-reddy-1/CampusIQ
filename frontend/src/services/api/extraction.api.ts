@@ -1,13 +1,5 @@
 import apiClient, { uploadFile } from './client';
-import type {
-  ApiResponse,
-  ExtractionJob,
-  DocumentType,
-  TimetableExtraction,
-  ResultExtraction,
-  ExamScheduleExtraction,
-  DeadlineExtraction,
-} from '../../types';
+import type { ApiResponse, ExtractionJob, DocumentType } from '../../types';
 
 export const extractionApi = {
   /**
@@ -34,69 +26,14 @@ export const extractionApi = {
   },
 
   /**
-   * Confirm timetable extraction
+   * Save reviewed or manually entered data
    */
-  confirmTimetable: async (
+  confirm: async (
     jobId: string,
-    data: {
-      entries: TimetableExtraction['entries'];
-      semester_start_date: string;
-      semester_end_date: string;
-    }
-  ): Promise<{ message: string; createdRecords: number; calendarSyncTriggered: boolean }> => {
+    data: Record<string, unknown>
+  ): Promise<{ createdRecords: number; calendarSyncTriggered: boolean }> => {
     const response = await apiClient.post<
-      ApiResponse<{
-        message: string;
-        createdRecords: number;
-        calendarSyncTriggered: boolean;
-      }>
-    >(`/extraction/${jobId}/confirm`, data);
-    return response.data.data!;
-  },
-
-  /**
-   * Confirm result extraction
-   */
-  confirmResult: async (
-    jobId: string,
-    data: ResultExtraction
-  ): Promise<{ message: string; createdRecords: number }> => {
-    const response = await apiClient.post<
-      ApiResponse<{ message: string; createdRecords: number }>
-    >(`/extraction/${jobId}/confirm`, data);
-    return response.data.data!;
-  },
-
-  /**
-   * Confirm exam schedule extraction
-   */
-  confirmExamSchedule: async (
-    jobId: string,
-    data: ExamScheduleExtraction
-  ): Promise<{ message: string; createdRecords: number; calendarSyncTriggered: boolean }> => {
-    const response = await apiClient.post<
-      ApiResponse<{
-        message: string;
-        createdRecords: number;
-        calendarSyncTriggered: boolean;
-      }>
-    >(`/extraction/${jobId}/confirm`, data);
-    return response.data.data!;
-  },
-
-  /**
-   * Confirm deadline extraction
-   */
-  confirmDeadline: async (
-    jobId: string,
-    data: DeadlineExtraction
-  ): Promise<{ message: string; createdRecords: number; calendarSyncTriggered: boolean }> => {
-    const response = await apiClient.post<
-      ApiResponse<{
-        message: string;
-        createdRecords: number;
-        calendarSyncTriggered: boolean;
-      }>
+      ApiResponse<{ createdRecords: number; calendarSyncTriggered: boolean }>
     >(`/extraction/${jobId}/confirm`, data);
     return response.data.data!;
   },
@@ -104,10 +41,7 @@ export const extractionApi = {
   /**
    * Reject extraction
    */
-  reject: async (jobId: string): Promise<{ message: string }> => {
-    const response = await apiClient.post<ApiResponse<{ message: string }>>(
-      `/extraction/${jobId}/reject`
-    );
-    return response.data.data!;
+  reject: async (jobId: string): Promise<void> => {
+    await apiClient.post(`/extraction/${jobId}/reject`);
   },
 };

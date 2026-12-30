@@ -14,6 +14,7 @@ import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
 import { DashboardLayout } from '../../components/DashboardLayout';
 import { adminService } from '../../services/api/admin';
+import { LoadError } from './LoadError';
 
 interface SimpleExtractionMetrics {
   total: number;
@@ -30,6 +31,7 @@ export function ExtractionMetrics() {
   const [metrics, setMetrics] = useState<SimpleExtractionMetrics | null>(null);
   const [recentExtractions, setRecentExtractions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [timeRange, setTimeRange] = useState<'24h' | '7d' | '30d'>('24h');
 
   useEffect(() => {
@@ -42,62 +44,10 @@ export function ExtractionMetrics() {
       const data = await adminService.getExtractionMetrics(timeRange);
       setMetrics(data.metrics);
       setRecentExtractions(data.recent);
+      setFailed(false);
     } catch (error) {
       console.error('Failed to load metrics:', error);
-      // Mock data fallback
-      setMetrics({
-        total: 15678,
-        successful: 14892,
-        failed: 456,
-        pending: 330,
-        avgProcessingTime: 12.5,
-        avgConfidenceScore: 0.87,
-        totalPages: 45623,
-        totalDocuments: 8234
-      });
-      setRecentExtractions([
-        {
-          id: '1',
-          fileName: 'CS101_Lecture_Notes.pdf',
-          user: 'John Doe',
-          status: 'completed',
-          processingTime: 8.5,
-          confidenceScore: 0.92,
-          pages: 15,
-          timestamp: '2024-03-11T15:30:00Z'
-        },
-        {
-          id: '2',
-          fileName: 'Data_Structures_Chapter_3.pdf',
-          user: 'Jane Smith',
-          status: 'completed',
-          processingTime: 14.2,
-          confidenceScore: 0.88,
-          pages: 28,
-          timestamp: '2024-03-11T15:28:00Z'
-        },
-        {
-          id: '3',
-          fileName: 'Physics_Lab_Report.pdf',
-          user: 'Mike Johnson',
-          status: 'failed',
-          processingTime: 5.0,
-          confidenceScore: 0,
-          pages: 0,
-          timestamp: '2024-03-11T15:25:00Z',
-          error: 'Invalid PDF format'
-        },
-        {
-          id: '4',
-          fileName: 'Math_Assignment_2.pdf',
-          user: 'Sarah Williams',
-          status: 'processing',
-          processingTime: 0,
-          confidenceScore: 0,
-          pages: 12,
-          timestamp: '2024-03-11T15:31:00Z'
-        }
-      ]);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -124,6 +74,14 @@ export function ExtractionMetrics() {
       minute: '2-digit'
     });
   };
+
+  if (failed && !loading) {
+    return (
+      <DashboardLayout activeNav="extraction">
+        <LoadError what="Extraction metrics" onRetry={loadMetrics} />
+      </DashboardLayout>
+    );
+  }
 
   if (loading) {
     return (

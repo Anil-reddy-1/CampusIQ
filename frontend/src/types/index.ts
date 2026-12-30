@@ -37,6 +37,9 @@ export interface ExtractionJob {
   confidence?: ConfidenceLevel;
   rawExtraction?: any;
   error?: string;
+  /** Set on upload when the type couldn't be detected; no job is created. */
+  needsManualClassification?: boolean;
+  detectedType?: DocumentType | null;
   createdAt: string;
   confirmedAt?: string;
 }
@@ -47,7 +50,11 @@ export interface TimetableEntry {
   start_time: string;
   end_time: string;
   subject_name: string;
+  teacher?: string;
   location?: string;
+  /** Set on slots where students attend different classes: the decision, and this entry's option. */
+  group?: string;
+  choice?: string;
 }
 
 export interface TimetableExtraction {
@@ -94,15 +101,25 @@ export interface DeadlineExtraction {
 // Confirmed/Persisted Records
 export interface TimetableRecord {
   id: string;
-  userId: string;
   dayOfWeek: string;
   startTime: string;
   endTime: string;
   subjectName: string;
-  location?: string;
+  teacher: string | null;
+  location: string | null;
   semesterStartDate: string;
   semesterEndDate: string;
-  calendarEventId?: string;
+  calendarEventId: string | null;
+  createdAt: string;
+}
+
+export interface ExamRecord {
+  id: string;
+  subjectName: string;
+  examDate: string;
+  startTime: string | null;
+  location: string | null;
+  calendarEventId: string | null;
   createdAt: string;
 }
 
@@ -119,29 +136,48 @@ export interface ResultRecord {
 
 export interface DeadlineRecord {
   id: string;
-  userId: string;
-  type: 'exam' | 'assignment';
   title: string;
-  subjectName?: string;
   dueDate: string;
-  description?: string;
-  calendarEventId?: string;
+  subjectName: string | null;
+  type: 'assignment' | 'project' | 'exam' | 'other' | null;
+  description: string | null;
+  calendarEventId: string | null;
   createdAt: string;
 }
 
+export interface ScheduleRecords {
+  timetable: TimetableRecord;
+  exams: ExamRecord;
+  deadlines: DeadlineRecord;
+}
+
+export type ScheduleKind = keyof ScheduleRecords;
+
 // ==================== Calendar Types ====================
 
-export interface CalendarConnection {
-  id: string;
-  userId: string;
-  calendarId: string;
-  status: 'active' | 'revoked';
-  connectedAt: string;
+/** expired: Google no longer accepts our access, so the student must reconnect. */
+export interface CalendarSummary {
+  /** Whether this server has Google credentials. */
+  configured: boolean;
+  status: 'disconnected' | 'active' | 'expired';
+}
+
+export interface CalendarStatus extends CalendarSummary {
+  // Present once connected
+  calendarName?: string;
+  timezone?: string;
+  connectedAt?: string;
+  lastSyncedAt?: string | null;
+  lastError?: string | null;
+  syncing?: boolean;
+  /** Changes not yet in Google Calendar. */
+  pending?: number;
 }
 
 export interface CalendarSyncResult {
   eventsCreated: number;
   eventsUpdated: number;
+  eventsDeleted: number;
   eventsFailed: number;
 }
 
@@ -174,6 +210,7 @@ export interface SearchResult {
 export type MessageRole = 'user' | 'assistant';
 
 export interface Citation {
+  number: number;
   documentId: string;
   documentTitle: string;
   pageReference?: number;
@@ -208,26 +245,33 @@ export interface ChatResponse {
 export interface StudySession {
   id: string;
   date: string;
-  subject: string;
-  topic: string;
-  duration: number;
   startTime: string;
+  endTime: string;
+  duration: number;
+  subject: string;
+  topic: string | null;
+  priority: 'low' | 'medium' | 'high';
+  isWeak: boolean;
   completed: boolean;
-  actualDuration?: number;
-  notes?: string;
 }
 
 export interface StudyPlan {
   id: string;
-  userId: string;
-  title: string;
   startDate: string;
   endDate: string;
-  sessions: StudySession[];
-  totalSessions?: number;
-  completedSessions?: number;
-  progressPercentage?: number;
   createdAt: string;
+  totalSessions: number;
+  completedSessions: number;
+  sessions: StudySession[];
+  /** Subjects due within the plan that got no session; only on the generate response. */
+  unscheduled?: string[];
+}
+
+export interface StudyPlanOptions {
+  endDate?: string;
+  hoursPerDay: number;
+  dayStart: string;
+  dayEnd: string;
 }
 
 // ==================== Quiz Types ====================
@@ -239,21 +283,38 @@ export interface QuizQuestion {
   id: string;
   questionText: string;
   options: string[];
-  correctAnswer?: number; // Hidden until submission
-  explanation?: string; // Shown after submission
 }
 
-export interface Quiz {
+export interface QuizResult {
+  questionId: string;
+  questionText: string;
+  options: string[];
+  /** null when left unanswered */
+  selectedAnswer: number | null;
+  correctAnswer: number;
+  isCorrect: boolean;
+  explanation: string;
+}
+
+export interface QuizSummary {
   id: string;
-  userId: string;
   title: string;
+  subject: string;
   difficulty: QuizDifficulty;
-  questions: QuizQuestion[];
+  questionCount: number;
   status: QuizStatus;
-  score?: number;
-  percentage?: number;
+  score: number | null;
+  percentage: number | null;
   createdAt: string;
-  submittedAt?: string;
+  submittedAt: string | null;
+}
+
+export interface Quiz extends QuizSummary {
+  questions: QuizQuestion[];
+  /** Present once submitted. */
+  results?: QuizResult[];
+  /** Names of all weak subjects; present on the submit response. */
+  weakTopics?: string[];
 }
 
 export interface QuizAnswer {
@@ -261,80 +322,76 @@ export interface QuizAnswer {
   selectedAnswer: number;
 }
 
-export interface QuizResult {
-  questionId: string;
-  questionText: string;
-  selectedAnswer: number;
-  correctAnswer: number;
-  isCorrect: boolean;
-  explanation: string;
-}
-
-export interface QuizSubmission {
-  quizId: string;
-  score: number;
-  totalQuestions: number;
-  percentage: number;
-  results: QuizResult[];
-  weakTopics: string[];
-  submittedAt: string;
+/** What to generate from: a document, a topic, or a topic within a document. */
+export interface StudySource {
+  documentId?: string;
+  topic?: string;
+  subject?: string;
 }
 
 // ==================== Flashcard Types ====================
 
-export type FlashcardRating = 'again' | 'hard' | 'good' | 'easy';
+export type FlashcardOutcome = 'easy' | 'medium' | 'hard';
 
 export interface Flashcard {
   id: string;
   front: string;
   back: string;
-  masteryLevel: number;
+  due: boolean;
+  outcome: FlashcardOutcome | null;
   nextReviewDate: string;
 }
 
 export interface FlashcardDeck {
   id: string;
-  userId: string;
   title: string;
-  cards: Flashcard[];
-  cardCount?: number;
-  cardsToReview?: number;
-  masteredCards?: number;
+  subject: string;
+  cardCount: number;
+  cardsToReview: number;
+  masteredCards: number;
   createdAt: string;
-  lastReviewedAt?: string;
+  lastReviewedAt: string | null;
+}
+
+export interface FlashcardDeckDetail extends FlashcardDeck {
+  cards: Flashcard[];
 }
 
 // ==================== Analytics Types ====================
 
-export interface StudyStreak {
-  currentStreak: number;
-  longestStreak: number;
-  streakDays: boolean[];
+export interface WeakSubject {
+  subject: string;
+  severity: 'low' | 'medium' | 'high';
+  source: 'quiz' | 'result' | 'combined';
+  quizAccuracy: number | null;
+  resultPercentage: number | null;
+  score: number;
 }
 
-export interface WeeklyStudyHours {
-  thisWeek: number;
-  lastWeek: number;
-  data: number[];
-}
-
-export interface WeakTopic {
-  topic: string;
-  confidence: number;
-  source: 'quiz_results' | 'extracted_results';
-  recentScore?: number;
-}
-
-export interface UpcomingDeadline {
-  id: string;
+/** Dates are YYYY-MM-DD and times HH:MM, already in the student's time zone. */
+export interface ScheduleItem {
+  kind: 'class' | 'study';
+  date: string;
+  startTime: string;
+  endTime: string;
   title: string;
-  dueDate: string;
-  daysRemaining: number;
-  hoursRemaining: number;
+  detail: string | null;
+  location: string | null;
+}
+
+export interface UpcomingItem {
+  id: string;
+  kind: 'exam' | 'deadline';
+  title: string;
+  subject: string | null;
+  date: string;
+  time: string | null;
+  daysLeft: number;
 }
 
 export interface RecentExtraction {
   id: string;
+  fileName: string;
   documentType: DocumentType;
   status: ExtractionStatus;
   uploadedAt: string;
@@ -342,19 +399,25 @@ export interface RecentExtraction {
 
 export interface SubjectPerformance {
   subject: string;
-  avgQuizScore?: number;
-  extractedMarks?: number;
-  extractedMaxMarks?: number;
-  trend?: 'up' | 'down' | 'stable';
+  quizAverage: number | null;
+  examAverage: number | null;
 }
 
 export interface DashboardAnalytics {
-  studyStreak: StudyStreak;
-  weeklyStudyHours: WeeklyStudyHours;
-  weakTopics: WeakTopic[];
-  upcomingDeadlines: UpcomingDeadline[];
-  recentExtractions: RecentExtraction[];
+  today: string;
+  streak: { current: number; longest: number };
+  week: {
+    minutes: number;
+    lastWeekMinutes: number;
+    /** Monday to Sunday */
+    days: { date: string; minutes: number; active: boolean }[];
+  };
+  schedule: ScheduleItem[];
+  upcoming: UpcomingItem[];
+  weakTopics: WeakSubject[];
   subjectPerformance: SubjectPerformance[];
+  recentExtractions: RecentExtraction[];
+  calendar: CalendarSummary;
 }
 
 // ==================== Admin Types ====================

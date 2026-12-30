@@ -31,6 +31,9 @@ const redactSensitive = winston.format((info) => {
     'private_key',
   ];
 
+  // One-time OAuth values; matched exactly because the words are common inside other names.
+  const sensitiveNames = ['code', 'state'];
+
   // Helper function to redact sensitive data recursively
   const redactObject = (obj) => {
     if (!obj || typeof obj !== 'object') return obj;
@@ -41,7 +44,7 @@ const redactSensitive = winston.format((info) => {
       const lowerKey = key.toLowerCase();
 
       // Check if key matches sensitive field patterns
-      const isSensitive = sensitiveFields.some(field =>
+      const isSensitive = sensitiveNames.includes(lowerKey) || sensitiveFields.some(field =>
         lowerKey.includes(field.toLowerCase())
       );
 
@@ -55,17 +58,9 @@ const redactSensitive = winston.format((info) => {
     return redacted;
   };
 
-  // Redact sensitive data from the log info object
-  if (info.metadata) {
-    info.metadata = redactObject(info.metadata);
-  }
-
-  // Redact from additional fields that might contain sensitive data
-  const fieldsToCheck = ['headers', 'req', 'request', 'body', 'query', 'params', 'env'];
-  for (const field of fieldsToCheck) {
-    if (info[field]) {
-      info[field] = redactObject(info[field]);
-    }
+  for (const [key, value] of Object.entries(info)) {
+    if (sensitiveFields.some((field) => key.toLowerCase().includes(field.toLowerCase()))) info[key] = '[REDACTED]';
+    else if (value && typeof value === 'object') info[key] = redactObject(value);
   }
 
   return info;
@@ -99,10 +94,11 @@ if (process.env.NODE_ENV === "production") {
   transports.push(
     new winston.transports.Console({
       format: combine(
+        // splat() copies the original metadata back, so it must come before redaction.
+        splat(),
         redactSensitive(),
         timestamp(),
         errors({ stack: true }),
-        splat(),
         json(),
       ),
     }),
@@ -112,11 +108,12 @@ if (process.env.NODE_ENV === "production") {
   transports.push(
     new winston.transports.Console({
       format: combine(
+        // splat() copies the original metadata back, so it must come before redaction.
+        splat(),
         redactSensitive(),
         colorize(),
         timestamp({ format: "HH:mm:ss" }),
         errors({ stack: true }),
-        splat(),
         devFormat,
       ),
     }),

@@ -1,6 +1,7 @@
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Spinner } from "./ui/Spinner";
+import { VerifyEmail } from "../pages/VerifyEmail";
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -8,7 +9,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
-  const { firebaseUser, profile, loading, error, logout } = useAuth();
+  const { firebaseUser, emailVerified, profile, loading, error, logout } = useAuth();
 
   if (loading) {
     return (
@@ -24,6 +25,10 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   // Not authenticated at all
   if (!firebaseUser) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (!emailVerified) {
+    return <VerifyEmail />;
   }
 
   // Handle backend sync/fetch errors

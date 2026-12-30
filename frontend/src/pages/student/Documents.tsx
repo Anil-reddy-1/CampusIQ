@@ -36,9 +36,7 @@ export function Documents() {
       const docs = await documentsApi.list(filterStatus ? { status: filterStatus } : undefined);
       setDocuments(docs);
     } catch (error: any) {
-      toast.error('Failed to load documents');
-      // Use mock data
-      setDocuments(getMockDocuments());
+      toast.error(error.message || 'Failed to load documents');
     } finally {
       setLoading(false);
     }
@@ -327,6 +325,9 @@ export function Documents() {
                         </>
                       )}
                     </div>
+                    {doc.status === 'failed' && doc.errorMessage && (
+                      <p className="text-body-sm text-error mt-1">{doc.errorMessage}</p>
+                    )}
                   </div>
 
                   {/* Status & Actions */}
@@ -334,6 +335,7 @@ export function Documents() {
                     {getStatusBadge(doc.status)}
                     <button
                       onClick={() => setDeleteModal({ open: true, documentId: doc.id })}
+                      aria-label={`Delete ${doc.title}`}
                       className="p-2 text-on-surface-variant hover:text-error hover:bg-error-container/20 rounded-lg transition-colors"
                     >
                       <Trash2 size={18} />
@@ -386,37 +388,6 @@ export function Documents() {
       </Modal>
     </StudentLayout>
   );
-}
-
-function getMockDocuments(): Document[] {
-  return [
-    {
-      id: '1',
-      userId: 'user1',
-      title: 'Operating Systems Notes.pdf',
-      fileType: 'pdf',
-      status: 'ready',
-      uploadedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-      chunkCount: 45,
-    },
-    {
-      id: '2',
-      userId: 'user1',
-      title: 'Database Systems Lecture 5.pptx',
-      fileType: 'pptx',
-      status: 'ready',
-      uploadedAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-      chunkCount: 32,
-    },
-    {
-      id: '3',
-      userId: 'user1',
-      title: 'Data Structures Syllabus.docx',
-      fileType: 'docx',
-      status: 'processing',
-      uploadedAt: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
 }
 
 function formatDate(dateString: string) {

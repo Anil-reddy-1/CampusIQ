@@ -67,15 +67,22 @@ async function getOrCreateFirebaseUser(reqUser) {
   if (!user) {
     // Auto-create profile from Firebase — always as 'student'.
     // Admin role can ONLY be assigned via the seed script, never through signup/login.
-    user = await userModel.upsertFirebaseUser({
-      firebaseUid: reqUser.uid,
-      email: reqUser.email || `${reqUser.uid}@campusiq.user`,
-      name: reqUser.name || 'CampusIQ User',
-      avatarUrl: reqUser.picture || null,
-      role: 'student',
-    });
+    try {
+      user = await userModel.upsertFirebaseUser({
+        firebaseUid: reqUser.uid,
+        email: reqUser.email || `${reqUser.uid}@campusiq.user`,
+        name: reqUser.name || 'CampusIQ User',
+        avatarUrl: reqUser.picture || null,
+        role: 'student',
+      });
+    } catch (error) {
+      // Another request for the same sign-in may have just created the profile.
+      user = error.code === '23505' ? await userModel.findUserByFirebaseUid(reqUser.uid) : null;
+      if (!user) throw error;
+    }
   }
 
+  if (user.isActive === false) throw new ForbiddenError('Account is suspended.', 'ACCOUNT_SUSPENDED');
   return user;
 }
 
