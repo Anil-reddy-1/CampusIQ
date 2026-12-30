@@ -37,3 +37,10 @@ tmp/
 temp/
 uploads/
 .vercel
+
+# AI assistant skill and generated workspace artifacts
+.agents/skills/
+.impeccable/
+.kiro/
+skills-lock.json
+stitch_assets/
